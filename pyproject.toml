@@ -1,0 +1,51 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "uq-tutorial"
+version = "0.2.0"
+description = "Interactive scientific tutorials and Python library for Uncertainty Quantification (UQ)."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [
+    { name = "Yonatan Kurniawan", email = "kurniawanyo@outlook.com" },
+]
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.11",
+    "matplotlib>=3.8",
+    "emcee>=3.1",
+    "corner>=2.2",
+    "tqdm>=4.65",
+]
+
+[project.optional-dependencies]
+notebooks = [
+    "jupyter>=1.0",
+    "ipykernel>=6.25",
+    "nbformat>=5.9",
+    "nbconvert>=7.10",
+]
+ptemcee = [
+    "ptemcee @ git+https://github.com/yonatank93/ptemcee.git@enhance_v1.0.0",
+]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.4",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+ignore = ["E501"]
