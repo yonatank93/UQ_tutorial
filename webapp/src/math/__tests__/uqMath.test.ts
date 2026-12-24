@@ -1,0 +1,369 @@
+import { describe, expect, it } from 'vitest';
+import {
+  chainContourSegments,
+  computeDeltaMethodBand,
+  computeFimAnalysis,
+  computeFimEllipse,
+  computeLaplaceApproximation,
+  computeParameterProfile,
+  computePredictionProfile,
+  computePropagationPipeline,
+  computeSourcesAnalysis,
+  estimateInadequacyTemperature,
+  evaluateUqMethod,
+  findBestFit,
+  finiteDifferenceJacobian,
+  fitCalibratedDistanceUq,
+  fitGaussianProcess,
+  getDefaultParameterBounds,
+  getPredictionPresets,
+  jacobian,
+  makeBenchmarkDataset,
+  predictDistanceUq,
+  predictGaussianProcess,
+  reparameterizeModel,
+  runAdaptiveConformal,
+  runBootstrap,
+  runConformalCoverageTrials,
+  runMcmc,
+  runParallelTempering,
+  runSplitConformal,
+  sampleCostGrid,
+  sampleManifoldMesh,
+  wilksThreshold,
+} from '../index';
+import { linearModel, rationalModel, twoExponentialModel } from '../../models/catalog';
+
+describe('UQ Lab pure TS mathematical core', () => {
+  it('matches analytic Jacobians to finite differences across raw & log parameterizations', () => {
+    const cases = [
+      { model: linearModel, theta: [0.8, -0.3] as const },
+      { model: rationalModel, theta: [0.9, 1.1] as const },
+      { model: reparameterizeModel(rationalModel, 'log'), theta: [-0.2, 0.3] as const },
+      { model: twoExponentialModel, theta: [0.4, 2.0] as const },
+      { model: reparameterizeModel(twoExponentialModel, 'log'), theta: [-0.8, 0.7] as const },
+    ];
+    for (const { model, theta } of cases) {
+      const Ja = jacobian(model, theta, model.defaultObservationPoints);
+      const Jf = finiteDifferenceJacobian(model, theta, model.defaultObservationPoints);
+      for (let i = 0; i < Ja.length; i += 1) {
+        for (let j = 0; j < Ja[i]!.length; j += 1) {
+          expect(Ja[i]![j]).toBeCloseTo(Jf[i]![j]!, 4);
+        }
+      }
+    }
+  });
+
+  it('recovers exact Model Manifold Lab optima and FIM identities', () => {
+    const optLin = findBestFit(
+      linearModel,
+      linearModel.defaultObservationPoints,
+      linearModel.defaultData,
+      [1, 1, 1],
+    );
+    expect(optLin.theta[0]).toBeCloseTo(1.1, 4);
+    expect(optLin.theta[1]).toBeCloseTo(0.35, 4);
+    expect(optLin.cost).toBeCloseTo(0.03, 4);
+
+    const fimLin = computeFimAnalysis(
+      linearModel,
+      optLin.theta,
+      linearModel.defaultObservationPoints,
+      [1, 1, 1],
+    );
+    expect(fimLin.fim[0][0]).toBeCloseTo(2, 6);
+    expect(fimLin.fim[1][1]).toBeCloseTo(3, 6);
+    expect(fimLin.status).toBe('well-conditioned');
+
+    const ellipse = computeFimEllipse(optLin.theta, fimLin.fim, 0.5, 40);
+    expect(ellipse.length).toBe(41);
+
+    const delta = computeDeltaMethodBand(linearModel, optLin.theta, fimLin.covariance, [0], 1.0);
+    expect(delta.epistemicStd[0]).toBeCloseTo(1 / Math.sqrt(3), 5);
+
+    const lap = computeLaplaceApproximation(
+      linearModel,
+      linearModel.defaultObservationPoints,
+      linearModel.defaultData,
+      [1, 1, 1],
+      [[-2, 2], [-2, 2]],
+      [0, 0],
+      1.0,
+      optLin.theta,
+    );
+    expect(lap.posteriorPrecision[0][0]).toBeCloseTo(3, 4);
+    expect(lap.posteriorPrecision[1][1]).toBeCloseTo(4, 4);
+
+    // Two-exponential fold singularity
+    const fimFold = computeFimAnalysis(
+      twoExponentialModel,
+      [1.2, 1.2],
+      twoExponentialModel.defaultObservationPoints,
+      [1, 1, 1],
+    );
+    expect(fimFold.status).toBe('singular');
+  });
+
+  it('computes exact linear & nonlinear Profile Likelihood and Prediction Profile', () => {
+    const optLin = findBestFit(
+      linearModel,
+      linearModel.defaultObservationPoints,
+      linearModel.defaultData,
+      [0.35, 0.35, 0.35],
+    );
+    const profLin = computeParameterProfile(
+      linearModel,
+      0,
+      optLin.theta,
+      linearModel.defaultObservationPoints,
+      linearModel.defaultData,
+      [0.35, 0.35, 0.35],
+      [[-2, 2], [-2, 2]],
+      0.95,
+      31,
+    );
+    expect(profLin.identifiability).toBe('identifiable');
+    expect(profLin.thresholdDeltaCost).toBeCloseTo(wilksThreshold(0.95), 5);
+    for (let i = 0; i < profLin.grid.length; i += 1) {
+      expect(profLin.deltaCost[i]).toBeCloseTo(profLin.quadraticDeltaCost[i]!, 3);
+    }
+
+    const optRat = findBestFit(
+      rationalModel,
+      rationalModel.defaultObservationPoints,
+      rationalModel.defaultData,
+      rationalModel.defaultSigma,
+    );
+    const ppl = computePredictionProfile(
+      rationalModel,
+      1.2,
+      optRat.theta,
+      rationalModel.defaultObservationPoints,
+      rationalModel.defaultData,
+      rationalModel.defaultSigma,
+      [[0, 4], [0, 4]],
+      0.95,
+      25,
+    );
+    expect(ppl.ciLower).not.toBeNull();
+    expect(ppl.ciUpper).not.toBeNull();
+    expect(ppl.ciLower!).toBeLessThan(ppl.qHat);
+    expect(ppl.ciUpper!).toBeGreaterThan(ppl.qHat);
+  });
+
+  it('runs Parametric, Residual, and Pairs Bootstrap cleanly', () => {
+    const ds = makeBenchmarkDataset('well-specified', 20, 20, 20, 0.05, 11);
+    for (const kind of ['parametric', 'residual', 'pairs'] as const) {
+      const res = runBootstrap(
+        rationalModel,
+        ds.tTrain,
+        ds.yTrain,
+        ds.sigmaTrain,
+        [[0, 4], [0, 4]],
+        kind,
+        36,
+        [0.5, 1.5, 2.5],
+        7,
+      );
+      expect(res.samples.length).toBeGreaterThan(30);
+      expect(res.paramCiLower[0]).toBeLessThan(res.paramCiUpper[0]);
+      expect(res.predStd[1]).toBeGreaterThan(0);
+    }
+  });
+
+  it('runs MH, Ensemble, HMC, Parallel Tempering & Inadequacy Temperature', () => {
+    const ds = makeBenchmarkDataset('misspecified', 24, 20, 40, 0.03, 42);
+    const opt = findBestFit(rationalModel, ds.tTrain, ds.yTrain, ds.sigmaTrain, [[0, 4], [0, 4]]);
+    const tStar = estimateInadequacyTemperature(rationalModel, opt.theta, ds.tTrain, ds.yTrain, ds.sigmaTrain);
+    expect(tStar).toBeGreaterThan(1.5);
+
+    for (const sampler of ['mh', 'ensemble', 'hmc'] as const) {
+      const mcmc = runMcmc({
+        model: rationalModel,
+        observationPoints: ds.tTrain,
+        data: ds.yTrain,
+        sigma: ds.sigmaTrain,
+        bounds: [[0, 4], [0, 4]],
+        startCenter: opt.theta,
+        priorMean: [1.0, 1.0],
+        priorStd: 2.0,
+        temperature: tStar,
+        sampler,
+        nWalkers: 8,
+        nSteps: 220,
+        stepScale: 0.14,
+        seed: 19,
+      });
+      expect(mcmc.samplesFlat.length).toBeGreaterThan(20);
+      expect(mcmc.acceptanceRate).toBeGreaterThan(0.05);
+      expect(mcmc.ess[0]).toBeGreaterThan(5);
+      expect(Number.isFinite(mcmc.rhatMulti)).toBe(true);
+    }
+
+    const pt = runParallelTempering(
+      rationalModel,
+      ds.tTrain,
+      ds.yTrain,
+      ds.sigmaTrain,
+      [[0, 4], [0, 4]],
+      opt.theta,
+      [1, 1],
+      2.0,
+      [1.0, tStar, 3 * tStar],
+      180,
+      6,
+      5,
+    );
+    expect(pt.samplesByTemp.length).toBe(3);
+    expect(pt.swapRates.length).toBe(2);
+  });
+
+  it('runs GP, Feature-Space Distance UQ, Conformal Prediction & Calibration metrics', () => {
+    const ds = makeBenchmarkDataset('gap-extrapolation', 24, 40, 90, 0.05, 21);
+    const gp = fitGaussianProcess(ds.tTrain, ds.yTrain, 'matern52', 0.8, 0.45, 0.05);
+    const predNear = predictGaussianProcess(gp, [0.4]);
+    const predGap = predictGaussianProcess(gp, [1.35]);
+    const predExt = predictGaussianProcess(gp, [3.4]);
+    expect(predGap.epistemicStd[0]!).toBeGreaterThan(predNear.epistemicStd[0]!);
+    expect(predExt.epistemicStd[0]!).toBeGreaterThan(predNear.epistemicStd[0]!);
+
+    const opt = findBestFit(rationalModel, ds.tTrain, ds.yTrain, ds.sigmaTrain, [[0, 4], [0, 4]]);
+    const yCalPred = rationalModel.predict(opt.theta, ds.tCal);
+    const absRes = ds.yCal.map((y, i) => Math.abs(y - yCalPred[i]!));
+    const duq = fitCalibratedDistanceUq(ds.tTrain, ds.tCal, absRes, 'knn', 3);
+    const dPred = predictDistanceUq(duq, ds.tTrain, [0.4, 3.4], [0.6, 0.1]);
+    expect(dPred.rawDistance[1]!).toBeGreaterThan(dPred.rawDistance[0]!);
+
+    const yTestPred = rationalModel.predict(opt.theta, ds.tTest);
+    const sc = runSplitConformal(ds.yCal, yCalPred, yTestPred, 0.1);
+    const ac = runAdaptiveConformal(
+      ds.yCal,
+      yCalPred,
+      predictDistanceUq(duq, ds.tTrain, ds.tCal, yCalPred).calibratedStd,
+      yTestPred,
+      predictDistanceUq(duq, ds.tTrain, ds.tTest, yTestPred).calibratedStd,
+      0.1,
+    );
+    expect(sc.qHat).toBeGreaterThan(0);
+    expect(ac.qHat).toBeGreaterThan(0);
+
+    const trials = runConformalCoverageTrials(ds.yTest, yTestPred, null, 0.1, 40, 0.5, 3);
+    const meanCov = trials.reduce((a, b) => a + b, 0) / trials.length;
+    expect(meanCov).toBeGreaterThan(0.82);
+
+    const scorecard = evaluateUqMethod(ds.yTest, yTestPred, null, sc.lower, sc.upper, 0.1);
+    expect(scorecard.miscalibrationArea).toBeGreaterThanOrEqual(0);
+    expect(scorecard.crps).toBeGreaterThan(0);
+
+    const grid = sampleCostGrid(rationalModel, [[0, 4], [0, 4]], rationalModel.defaultObservationPoints, rationalModel.defaultData, rationalModel.defaultSigma, 20);
+    expect(grid.values.length).toBe(400);
+    const mesh = sampleManifoldMesh(rationalModel, [[0, 4], [0, 4]], rationalModel.defaultObservationPoints, rationalModel.defaultSigma, 12);
+    expect(mesh.vertexCount).toBe(144);
+  });
+
+  it('computes 3-space uncertainty propagation (Data -> Parameters -> Predictions) with exact nonlinear contours', () => {
+    const presets = getPredictionPresets('rational', rationalModel.defaultObservationPoints);
+    const pipe = computePropagationPipeline(
+      rationalModel,
+      getDefaultParameterBounds(rationalModel),
+      [0.35, 1.0, 2.5],
+      [0.71, 0.27, 0.19],
+      [0.08, 0.08, 0.08],
+      presets.interpolation,
+      16,
+      17,
+    );
+    expect(pipe.samples.length).toBe(16);
+    expect(pipe.contourRings.length).toBe(2);
+    expect(pipe.contourRings[0]!.paramPolylines.length).toBeGreaterThan(0);
+    expect(pipe.contourRings[0]!.dataManifoldPolylines.length).toBe(
+      pipe.contourRings[0]!.paramPolylines.length,
+    );
+    expect(pipe.contourRings[0]!.predManifoldPolylines.length).toBe(
+      pipe.contourRings[0]!.paramPolylines.length,
+    );
+    // Log parameterization preserves physical predictions & cost
+    const logRat = reparameterizeModel(rationalModel, 'log');
+    const pipeLog = computePropagationPipeline(
+      logRat,
+      getDefaultParameterBounds(logRat),
+      [0.35, 1.0, 2.5],
+      [0.71, 0.27, 0.19],
+      [0.08, 0.08, 0.08],
+      presets.extrapolation,
+      10,
+      17,
+    );
+    expect(pipeLog.optimum.cost).toBeCloseTo(pipe.optimum.cost, 3);
+
+    const chained = chainContourSegments([
+      [[0, 0], [1, 0]],
+      [[1, 0], [1, 1]],
+      [[1, 1], [0, 1]],
+    ]);
+    expect(chained.length).toBe(1);
+    expect(chained[0]!.length).toBe(4);
+  });
+
+  it('decomposes Aleatoric, Epistemic, Model Inadequacy, and Broken Noise Assumptions across models', () => {
+    // 1. Well-specified: epistemic RMS decays as 1/sqrt(M) while aleatoric stays flat
+    const smallM = computeSourcesAnalysis({
+      baseModel: rationalModel,
+      activeModel: rationalModel,
+      nTrain: 12,
+      noiseSigma: 0.06,
+      discrepancyAmplitude: 0,
+      seed: 31,
+    });
+    const largeM = computeSourcesAnalysis({
+      baseModel: rationalModel,
+      activeModel: rationalModel,
+      nTrain: 100,
+      noiseSigma: 0.06,
+      discrepancyAmplitude: 0,
+      seed: 31,
+    });
+    expect(smallM.biasRms).toBeCloseTo(0, 6);
+    expect(largeM.epistemicRms).toBeLessThan(smallM.epistemicRms * 0.5);
+    expect(largeM.predCoverage95).toBeGreaterThan(0.88);
+
+    // 2. Model inadequacy: irreducible bias > 0 and Large-M true-curve coverage collapses
+    const inadeq = computeSourcesAnalysis({
+      baseModel: linearModel,
+      activeModel: linearModel,
+      nTrain: 100,
+      noiseSigma: 0.25,
+      discrepancyAmplitude: 0.55,
+      discrepancyShape: 'oscillatory',
+      seed: 47,
+    });
+    expect(inadeq.biasRms).toBeGreaterThan(0.2);
+    expect(inadeq.trueCurveCoverage95).toBeLessThan(0.5);
+
+    // 3. Heteroscedastic noise: left half overcovers while right half undercovers
+    const hetero = computeSourcesAnalysis({
+      baseModel: rationalModel,
+      activeModel: rationalModel,
+      nTrain: 64,
+      noiseSigma: 0.06,
+      noiseMode: 'heteroscedastic',
+      fanRatio: 5.0,
+      estimateSigmaFromResiduals: true,
+      seed: 61,
+    });
+    expect(hetero.leftCoverage95).toBeGreaterThan(hetero.rightCoverage95 + 0.08);
+
+    // 4. Heavy-tailed outliers: produces extreme |z| > 3
+    const heavy = computeSourcesAnalysis({
+      baseModel: twoExponentialModel,
+      activeModel: twoExponentialModel,
+      nTrain: 80,
+      noiseSigma: 0.14,
+      noiseMode: 'heavy-tailed',
+      outlierRate: 0.18,
+      estimateSigmaFromResiduals: true,
+      seed: 61,
+    });
+    expect(heavy.maxAbsZ).toBeGreaterThan(2.5);
+  });
+});

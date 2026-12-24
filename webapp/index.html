@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Uncertainty Quantification Lab — Interactive UQ Teaching Lab</title>
+    <meta
+      name="description"
+      content="Seven interactive modules exploring scientific uncertainty quantification: model-manifold propagation, Fisher information, Delta method, Laplace, profile likelihood, bootstrapping, MCMC/HMC, Gaussian processes, distance-based UQ, conformal prediction, and calibration."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Uncertainty Quantification Lab" />
+    <meta
+      property="og:description"
+      content="Explore how measurement noise and model inadequacy propagate into parameter uncertainty, predictive bands, and calibrated confidence intervals."
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23172b4d'/%3E%3Cpath d='M5 21 C11 11, 19 9, 27 12 L27 19 C19 16, 11 18, 5 26 Z' fill='%23356ba3' fill-opacity='0.48'/%3E%3Cpath d='M5 23.5 C11 14.5, 19 12.5, 27 15.5' fill='none' stroke='%237db7ff' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='15' r='2.5' fill='%23fbbf24'/%3E%3C/svg%3E"
+    />
+    <script>
+      (function () {
+        try {
+          var theme = localStorage.getItem('theme');
+          if (theme === 'light' || theme === 'dark') {
+            document.documentElement.dataset.theme = theme;
+          }
+        } catch (_error) {
+          return;
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
