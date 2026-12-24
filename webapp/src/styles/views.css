@@ -1,0 +1,427 @@
+/* Reusable figure cards, light canvas parity, metric strips, legends & tables */
+.ws-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.ws-header h2 {
+  margin: 0;
+  font-size: clamp(0.98rem, 1.2vw, 1.22rem);
+  letter-spacing: -0.02em;
+}
+
+.ws-subtitle {
+  margin: 0.12rem 0 0;
+  font-size: 0.81rem;
+  color: var(--text-secondary);
+  line-height: 1.38;
+}
+
+.ws-grid-2 {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.ws-grid-1-2 {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(280px, 0.92fr) minmax(0, 1.28fr);
+  gap: 0.6rem;
+}
+
+.ws-grid-3 {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.ws-stack {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+@media (max-width: 980px) {
+  .ws-grid-2,
+  .ws-grid-1-2,
+  .ws-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.viz-card {
+  margin: 0;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.48rem 0.62rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.34rem;
+}
+
+.viz-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.viz-caption {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--heading);
+}
+
+.viz-card-desc {
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.34;
+  color: var(--text-secondary);
+}
+
+.viz-card-desc .katex {
+  font-size: 1.02em;
+}
+
+.viz-plot-host {
+  flex: 1;
+  min-height: 195px;
+  background: var(--figure-canvas);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.viz-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.viz-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.28rem 0.72rem;
+  font-size: 0.73rem;
+  color: #334155;
+  background: var(--figure-canvas);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.24rem 0.54rem;
+}
+
+.viz-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34rem;
+  white-space: nowrap;
+}
+
+.swatch-line {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+.swatch-line.is-dashed {
+  background: none !important;
+  border-top: 2px dashed;
+  height: 0;
+}
+
+.swatch-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+}
+
+.swatch-band {
+  display: inline-block;
+  width: 13px;
+  height: 9px;
+  border-radius: 2px;
+  opacity: 0.46;
+}
+
+.metrics-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 0.38rem;
+}
+
+.metric-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 0.34rem 0.56rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+}
+
+.metric-label {
+  font-size: 0.67rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.metric-value {
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--heading);
+  font-variant-numeric: tabular-nums;
+}
+
+.metric-box.is-accent .metric-value {
+  color: var(--accent);
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.52rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.status-pill.is-ok {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+}
+
+.status-pill.is-warn {
+  background: #fffbeb;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.status-pill.is-bad {
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+
+.score-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.76rem;
+}
+
+.score-table th,
+.score-table td {
+  padding: 0.28rem 0.42rem;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.score-table th:first-child,
+.score-table td:first-child {
+  text-align: left;
+  font-weight: 650;
+}
+
+.score-table th {
+  font-size: 0.69rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.28rem;
+}
+
+.note-banner {
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: 7px;
+  padding: 0.42rem 0.66rem;
+  font-size: 0.78rem;
+  color: var(--heading);
+  line-height: 1.4;
+}
+
+/* Module 1: top narrative + medium right panel & compact bottom panels (identical across Sections 1-4) */
+.m1-top-row {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(300px, 1fr);
+  gap: 0.6rem;
+  align-items: stretch;
+  height: clamp(248px, 31.5dvh, 290px);
+}
+
+.m1-top-row > .viz-card {
+  height: 100%;
+  min-height: 0;
+}
+
+.m1-top-row .viz-legend {
+  flex-wrap: nowrap;
+  gap: 0.2rem 0.56rem;
+  font-size: 0.71rem;
+  overflow-x: auto;
+}
+
+/* 4-row anchored layout: Title -> Step/Mode buttons -> Flexible equation+description -> Bottom-pinned metrics strip */
+.m1-narrative-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.54rem 0.85rem;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  gap: 0.34rem;
+  min-height: 0;
+  height: 100%;
+}
+
+.m1-narrative-card h2 {
+  margin: 0;
+  font-size: clamp(0.96rem, 1.15vw, 1.16rem);
+  letter-spacing: -0.02em;
+}
+
+.m1-step-body {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 0.24rem;
+}
+
+.m1-eq-box {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.22rem 0.65rem;
+  text-align: center;
+  color: var(--heading);
+  overflow: visible;
+}
+
+.m1-eq-box .katex {
+  font-size: 0.96em;
+}
+
+.m1-controls-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.36rem 0.6rem;
+  padding-bottom: 0.32rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.m1-panel-active {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 1px var(--accent-border);
+}
+
+.m1-panel-dimmed {
+  opacity: 0.42;
+  transition: opacity 160ms ease;
+}
+
+/* Compact bottom-row heights across Module 1 sections (matching Model Manifold Lab) */
+.ws-grid-3.m1-bottom-row {
+  flex: 0 0 auto;
+  height: clamp(270px, 39dvh, 360px);
+  align-items: stretch;
+}
+
+.ws-grid-2.m1-bottom-row {
+  flex: 0 0 auto;
+  height: clamp(296px, 42dvh, 385px);
+  align-items: stretch;
+}
+
+.ws-grid-2.m1-bottom-row .viz-card-head {
+  min-height: 1.38rem;
+}
+
+.ws-grid-2.m1-bottom-row .viz-card-desc {
+  min-height: 2.72em;
+}
+
+.ws-grid-2.m1-bottom-row .viz-legend {
+  flex-wrap: nowrap;
+  gap: 0.2rem 0.62rem;
+  font-size: 0.71rem;
+  min-height: 1.82rem;
+  overflow-x: auto;
+}
+
+.ws-grid-3.m1-bottom-row > .viz-card,
+.ws-grid-2.m1-bottom-row > .viz-card {
+  height: 100%;
+  min-height: 0;
+}
+
+.ws-grid-3.m1-bottom-row .viz-plot-host,
+.ws-grid-2.m1-bottom-row .viz-plot-host {
+  min-height: 0;
+}
+
+@media (max-width: 980px) {
+  .m1-top-row {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+  .ws-grid-3.m1-bottom-row,
+  .ws-grid-2.m1-bottom-row {
+    height: auto;
+  }
+  .ws-grid-2.m1-bottom-row .viz-card-desc {
+    min-height: 0;
+  }
+  .ws-grid-2.m1-bottom-row .viz-legend {
+    flex-wrap: wrap;
+  }
+  .ws-grid-3.m1-bottom-row .viz-plot-host,
+  .ws-grid-2.m1-bottom-row .viz-plot-host {
+    min-height: 240px;
+  }
+}

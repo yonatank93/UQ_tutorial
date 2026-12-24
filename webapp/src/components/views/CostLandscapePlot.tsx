@@ -1,0 +1,519 @@
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
+import type { Bounds, ContourLevel, CostGrid } from '../../math';
+
+export interface ScatterLayer {
+  readonly points: readonly (readonly [number, number])[];
+  readonly color: string;
+  readonly radius?: number;
+  readonly opacity?: number;
+  readonly label?: string;
+}
+
+export interface PolylineLayer {
+  readonly points: readonly (readonly [number, number])[];
+  readonly color: string;
+  readonly width?: number;
+  readonly dashed?: boolean;
+}
+
+export interface ArrowLayer {
+  readonly from: readonly [number, number];
+  readonly to: readonly [number, number];
+  readonly color: string;
+  readonly width?: number;
+}
+
+export interface ColoredScatterPoint {
+  readonly pt: readonly [number, number];
+  readonly color: string;
+}
+
+export interface CostPlotPanZoom {
+  readonly enabled: boolean;
+  readonly onZoomAt: (factor: number, anchor: readonly [number, number]) => void;
+  readonly onPanBy: (dx: number, dy: number) => void;
+  readonly onReset?: () => void;
+}
+
+export interface CostLandscapePlotProps {
+  readonly costGrid: CostGrid;
+  readonly contours: readonly ContourLevel[];
+  readonly bounds: readonly [Bounds, Bounds];
+  /** Optional fixed [minCost, maxCost] so heatmap colors stay steady while zooming/panning */
+  readonly costRange?: readonly [number, number];
+  readonly xLabel?: string;
+  readonly yLabel?: string;
+  readonly optimum?: readonly [number, number];
+  readonly secondaryMarkers?: readonly {
+    readonly pt: readonly [number, number];
+    readonly color: string;
+    readonly shape?: 'circle' | 'square' | 'triangle';
+    readonly label?: string;
+  }[];
+  readonly showFold?: boolean;
+  readonly scatterLayers?: readonly ScatterLayer[];
+  readonly coloredPoints?: readonly ColoredScatterPoint[];
+  readonly polylines?: readonly PolylineLayer[];
+  readonly arrows?: readonly ArrowLayer[];
+  readonly highlightPoint?: readonly [number, number] | null;
+  /** Optional scroll-to-zoom & drag-to-pan controller */
+  readonly panZoom?: CostPlotPanZoom;
+}
+
+function perceptualColor(t: number): [number, number, number] {
+  // Perceptual light-to-deep viridis-inspired palette matching scientific heatmaps
+  const u = Math.max(0, Math.min(1, t));
+  const stops: readonly [number, number, number, number][] = [
+    [0.0, 252, 250, 212],
+    [0.25, 168, 221, 181],
+    [0.5, 65, 182, 196],
+    [0.75, 44, 127, 184],
+    [1.0, 37, 52, 148],
+  ];
+  for (let i = 0; i < stops.length - 1; i += 1) {
+    const a = stops[i]!;
+    const b = stops[i + 1]!;
+    if (u <= b[0]) {
+      const f = (u - a[0]) / Math.max(b[0] - a[0], 1e-9);
+      return [
+        Math.round(a[1] + f * (b[1] - a[1])),
+        Math.round(a[2] + f * (b[2] - a[2])),
+        Math.round(a[3] + f * (b[3] - a[3])),
+      ];
+    }
+  }
+  return [37, 52, 148];
+}
+
+function formatTick(val: number, span: number): string {
+  const cleaned = Math.abs(val) < 1e-10 ? 0 : val;
+  if (span >= 1.2) return cleaned.toFixed(1);
+  if (span >= 0.12) return cleaned.toFixed(2);
+  return cleaned.toFixed(3);
+}
+
+const SUBSCRIPT_MAP: Readonly<Record<string, string>> = {
+  '₀': '0',
+  '₁': '1',
+  '₂': '2',
+  '₃': '3',
+  '₄': '4',
+  '₅': '5',
+};
+
+function renderTexAxisLabel(label: string) {
+  const mathSerif = '"KaTeX_Math", "Times New Roman", Georgia, serif';
+  const mainSerif = '"KaTeX_Main", "Times New Roman", Georgia, serif';
+  const match = /^(ln\s+)?([A-Za-zθφσμ]+)([₀₁₂₃₄₅])$/.exec(label.trim());
+  if (!match) {
+    return (
+      <tspan fontFamily={mathSerif} fontStyle="italic">
+        {label}
+      </tspan>
+    );
+  }
+  const [, prefix, sym, subChar] = match;
+  const sub = SUBSCRIPT_MAP[subChar!] ?? subChar!;
+  return (
+    <>
+      {prefix ? (
+        <tspan fontFamily={mainSerif} fontStyle="normal">
+          ln{' '}
+        </tspan>
+      ) : null}
+      <tspan fontFamily={mathSerif} fontStyle="italic">
+        {sym}
+      </tspan>
+      <tspan fontFamily={mainSerif} fontStyle="normal" fontSize={9.5} dy={3}>
+        {sub}
+      </tspan>
+    </>
+  );
+}
+
+const W = 420;
+const H = 340;
+const PAD = { left: 48, right: 16, top: 14, bottom: 38 };
+const PW = W - PAD.left - PAD.right;
+const PH = H - PAD.top - PAD.bottom;
+
+export function CostLandscapePlot({
+  costGrid,
+  contours,
+  bounds,
+  costRange,
+  xLabel = 'θ₁',
+  yLabel = 'θ₂',
+  optimum,
+  secondaryMarkers,
+  showFold = false,
+  scatterLayers,
+  coloredPoints,
+  polylines,
+  arrows,
+  highlightPoint,
+  panZoom,
+}: CostLandscapePlotProps) {
+  const clipId = useId();
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const panLastRef = useRef<{ x: number; y: number } | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const [bx, by] = bounds;
+  const spanX = Math.max(bx[1] - bx[0], 1e-9);
+  const spanY = Math.max(by[1] - by[0], 1e-9);
+
+  const toX = (x: number) => PAD.left + ((x - bx[0]) / spanX) * PW;
+  const toY = (y: number) => PAD.top + PH - ((y - by[0]) / spanY) * PH;
+
+  const clientToParam = useCallback(
+    (clientX: number, clientY: number): [number, number] | null => {
+      const svg = svgRef.current;
+      if (!svg) return null;
+      const rect = svg.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      const svgX = ((clientX - rect.left) / rect.width) * W;
+      const svgY = ((clientY - rect.top) / rect.height) * H;
+      const u = Math.min(1, Math.max(0, (svgX - PAD.left) / PW));
+      const v = Math.min(1, Math.max(0, 1 - (svgY - PAD.top) / PH));
+      return [bx[0] + u * spanX, by[0] + v * spanY];
+    },
+    [bx, by, spanX, spanY],
+  );
+
+  // Non-passive wheel listener for smooth cursor-anchored zoom
+  useEffect(() => {
+    if (!panZoom?.enabled) return undefined;
+    const svg = svgRef.current;
+    if (!svg) return undefined;
+
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const anchor = clientToParam(event.clientX, event.clientY);
+      if (!anchor) return;
+      const factor = Math.exp(-event.deltaY * 0.0018);
+      panZoom.onZoomAt(factor, anchor);
+    };
+
+    svg.addEventListener('wheel', onWheel, { passive: false });
+    return () => svg.removeEventListener('wheel', onWheel);
+  }, [panZoom, clientToParam]);
+
+  const handlePointerDown = (event: ReactPointerEvent<SVGRectElement>) => {
+    if (!panZoom?.enabled) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    panLastRef.current = { x: event.clientX, y: event.clientY };
+    setIsDragging(true);
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<SVGRectElement>) => {
+    if (!panZoom?.enabled || !panLastRef.current) return;
+    const svg = svgRef.current;
+    if (!svg) return;
+    const rect = svg.getBoundingClientRect();
+    const plotPxW = (PW / W) * rect.width;
+    const plotPxH = (PH / H) * rect.height;
+    if (plotPxW <= 0 || plotPxH <= 0) return;
+
+    const dpx = event.clientX - panLastRef.current.x;
+    const dpy = event.clientY - panLastRef.current.y;
+    panLastRef.current = { x: event.clientX, y: event.clientY };
+
+    const dx = -(dpx / plotPxW) * spanX;
+    const dy = (dpy / plotPxH) * spanY;
+    panZoom.onPanBy(dx, dy);
+  };
+
+  const handlePointerEnd = (event: ReactPointerEvent<SVGRectElement>) => {
+    if (!panLastRef.current) return;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    panLastRef.current = null;
+    setIsDragging(false);
+  };
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const n = costGrid.resolution;
+    const img = ctx.createImageData(n, n);
+    const minC = costRange ? costRange[0] : costGrid.minCost;
+    const maxC = costRange ? costRange[1] : costGrid.maxCost;
+    const span = Math.max(maxC - minC, 1e-4);
+    const scale = span * 0.04;
+    const maxLog = Math.log1p(span / scale);
+
+    for (let row = 0; row < n; row += 1) {
+      const py = n - 1 - row;
+      for (let col = 0; col < n; col += 1) {
+        const val = costGrid.values[row * n + col]!;
+        const normVal = Number.isFinite(val)
+          ? Math.log1p(Math.max(0, val - minC) / scale) / Math.max(maxLog, 1e-6)
+          : 1;
+        const [r, g, b] = perceptualColor(normVal);
+        const idx = (py * n + col) * 4;
+        img.data[idx] = r;
+        img.data[idx + 1] = g;
+        img.data[idx + 2] = b;
+        img.data[idx + 3] = 235;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }, [costGrid, costRange]);
+
+  const xTicks = useMemo(
+    () => Array.from({ length: 5 }, (_, i) => bx[0] + (spanX * i) / 4),
+    [bx, spanX],
+  );
+  const yTicks = useMemo(
+    () => Array.from({ length: 5 }, (_, i) => by[0] + (spanY * i) / 4),
+    [by, spanY],
+  );
+
+  return (
+    <div
+      style={{
+        position: 'relative',
+        width: '100%',
+        height: '100%',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <div
+        style={{
+          position: 'relative',
+          aspectRatio: `${W} / ${H}`,
+          height: '100%',
+          maxWidth: '100%',
+          maxHeight: '100%',
+        }}
+      >
+        <canvas
+          ref={canvasRef}
+          width={costGrid.resolution}
+          height={costGrid.resolution}
+          style={{
+            position: 'absolute',
+            left: `${(PAD.left / W) * 100}%`,
+            top: `${(PAD.top / H) * 100}%`,
+            width: `${(PW / W) * 100}%`,
+            height: `${(PH / H) * 100}%`,
+            imageRendering: 'auto',
+            pointerEvents: 'none',
+          }}
+        />
+        <svg
+          ref={svgRef}
+          viewBox={`0 0 ${W} ${H}`}
+          className="viz-svg"
+          style={{ position: 'relative', zIndex: 1, touchAction: panZoom?.enabled ? 'none' : undefined }}
+        >
+          <defs>
+            <clipPath id={clipId}>
+              <rect x={PAD.left} y={PAD.top} width={PW} height={PH} />
+            </clipPath>
+          </defs>
+
+          <g clipPath={`url(#${clipId})`}>
+            {contours.map((lvl, li) => (
+              <g key={li} stroke="#172b4d" strokeOpacity={0.34} strokeWidth={0.85} fill="none">
+                {lvl.segments.map((seg, si) => (
+                  <line
+                    key={si}
+                    x1={toX(seg[0][0])}
+                    y1={toY(seg[0][1])}
+                    x2={toX(seg[1][0])}
+                    y2={toY(seg[1][1])}
+                  />
+                ))}
+              </g>
+            ))}
+
+            {showFold ? (
+              <line
+                x1={toX(Math.max(bx[0], by[0]))}
+                y1={toY(Math.max(bx[0], by[0]))}
+                x2={toX(Math.min(bx[1], by[1]))}
+                y2={toY(Math.min(bx[1], by[1]))}
+                stroke="#b45309"
+                strokeWidth={1.3}
+                strokeDasharray="5 4"
+              />
+            ) : null}
+
+            {scatterLayers?.map((layer, li) => (
+              <g key={li} fill={layer.color} fillOpacity={layer.opacity ?? 0.55}>
+                {layer.points.map((pt, pi) => (
+                  <circle key={pi} cx={toX(pt[0])} cy={toY(pt[1])} r={layer.radius ?? 2.3} />
+                ))}
+              </g>
+            ))}
+
+            {coloredPoints?.map((item, pi) => (
+              <circle
+                key={`cp-${pi}`}
+                cx={toX(item.pt[0])}
+                cy={toY(item.pt[1])}
+                r={1.85}
+                fill={item.color}
+                fillOpacity={0.56}
+                stroke="#ffffff"
+                strokeOpacity={0.45}
+                strokeWidth={0.35}
+              />
+            ))}
+
+            {polylines?.map((line, li) => {
+              const d = line.points
+                .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${toX(pt[0]).toFixed(1)} ${toY(pt[1]).toFixed(1)}`)
+                .join(' ');
+              return (
+                <path
+                  key={li}
+                  d={d}
+                  fill="none"
+                  stroke={line.color}
+                  strokeWidth={line.width ?? 2.1}
+                  strokeDasharray={line.dashed ? '5 4' : undefined}
+                />
+              );
+            })}
+
+            {arrows?.map((arr, ai) => (
+              <line
+                key={ai}
+                x1={toX(arr.from[0])}
+                y1={toY(arr.from[1])}
+                x2={toX(arr.to[0])}
+                y2={toY(arr.to[1])}
+                stroke={arr.color}
+                strokeWidth={arr.width ?? 2.4}
+                strokeLinecap="round"
+              />
+            ))}
+
+            {optimum ? (
+              <circle
+                cx={toX(optimum[0])}
+                cy={toY(optimum[1])}
+                r={5.0}
+                fill="#f59e0b"
+                stroke="#172b4d"
+                strokeWidth={1.5}
+              />
+            ) : null}
+
+            {secondaryMarkers?.map((m, mi) => {
+              const cx = toX(m.pt[0]);
+              const cy = toY(m.pt[1]);
+              if (m.shape === 'square') {
+                return (
+                  <rect
+                    key={mi}
+                    x={cx - 4.5}
+                    y={cy - 4.5}
+                    width={9}
+                    height={9}
+                    fill={m.color}
+                    stroke="#ffffff"
+                    strokeWidth={1.3}
+                  />
+                );
+              }
+              if (m.shape === 'triangle') {
+                return (
+                  <polygon
+                    key={mi}
+                    points={`${cx},${cy - 5.5} ${cx - 5},${cy + 4.5} ${cx + 5},${cy + 4.5}`}
+                    fill={m.color}
+                    stroke="#ffffff"
+                    strokeWidth={1.2}
+                  />
+                );
+              }
+              return (
+                <circle key={mi} cx={cx} cy={cy} r={4.5} fill={m.color} stroke="#ffffff" strokeWidth={1.3} />
+              );
+            })}
+
+            {highlightPoint ? (
+              <circle
+                cx={toX(highlightPoint[0])}
+                cy={toY(highlightPoint[1])}
+                r={6}
+                fill="#4f46e5"
+                stroke="#ffffff"
+                strokeWidth={1.8}
+              />
+            ) : null}
+          </g>
+
+          {/* Transparent pan/zoom interaction hit-layer over the plot interior */}
+          {panZoom?.enabled ? (
+            <rect
+              x={PAD.left}
+              y={PAD.top}
+              width={PW}
+              height={PH}
+              fill="transparent"
+              style={{ cursor: isDragging ? 'grabbing' : 'grab' }}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerEnd}
+              onPointerCancel={handlePointerEnd}
+              onDoubleClick={() => panZoom.onReset?.()}
+            />
+          ) : null}
+
+          {/* Axes & ticks */}
+          <rect x={PAD.left} y={PAD.top} width={PW} height={PH} fill="none" stroke="#94a3b8" strokeWidth={1} />
+          {xTicks.map((val, i) => {
+            const x = toX(val);
+            return (
+              <g key={i}>
+                <line x1={x} y1={PAD.top + PH} x2={x} y2={PAD.top + PH + 4} stroke="#64748b" />
+                <text x={x} y={PAD.top + PH + 15} textAnchor="middle" fontSize={10} fill="#334155">
+                  {formatTick(val, spanX)}
+                </text>
+              </g>
+            );
+          })}
+          {yTicks.map((val, i) => {
+            const y = toY(val);
+            return (
+              <g key={i}>
+                <line x1={PAD.left - 4} y1={y} x2={PAD.left} y2={y} stroke="#64748b" />
+                <text x={PAD.left - 7} y={y + 3.5} textAnchor="end" fontSize={10} fill="#334155">
+                  {formatTick(val, spanY)}
+                </text>
+              </g>
+            );
+          })}
+          <text x={PAD.left + PW / 2} y={H - 5} textAnchor="middle" fontSize={13} fontWeight={600} fill="#172b4d">
+            {renderTexAxisLabel(xLabel)}
+          </text>
+          <text
+            x={14}
+            y={PAD.top + PH / 2}
+            textAnchor="middle"
+            fontSize={13}
+            fontWeight={600}
+            fill="#172b4d"
+            transform={`rotate(-90 14 ${PAD.top + PH / 2})`}
+          >
+            {renderTexAxisLabel(yLabel)}
+          </text>
+        </svg>
+      </div>
+    </div>
+  );
+}
