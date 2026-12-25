@@ -15,6 +15,8 @@ import { useLabStore } from '../../state/useLabStore';
 import { SubpageDeltaMethod } from './SubpageDeltaMethod';
 import { SubpageFimCurvature } from './SubpageFimCurvature';
 import { SubpageLaplaceApprox } from './SubpageLaplaceApprox';
+import { SubpageParamProfile } from './SubpageParamProfile';
+import { SubpagePredProfile } from './SubpagePredProfile';
 
 function buildDefaultBoundsMap(
   modelId: string,
@@ -49,6 +51,20 @@ export const MODULE_TWO_SUBPAGES: readonly SubpageDefinition<number>[] = [
     label: '1C · Laplace Approximation (Priors & MAP)',
     badge: '1C',
     part: 'Part 1 · Local Analytical UQ',
+  },
+  {
+    index: 4,
+    id: 'm2-param-profile',
+    label: '2A · Parameter Profile & Identifiability',
+    badge: '2A',
+    part: 'Part 2 · Profile Likelihood',
+  },
+  {
+    index: 5,
+    id: 'm2-pred-profile',
+    label: '2B · Prediction Profile Likelihood',
+    badge: '2B',
+    part: 'Part 2 · Profile Likelihood',
   },
 ];
 
@@ -190,17 +206,37 @@ export function ModuleParametric() {
                 </span>
               </li>
               <li>
-                <strong>Part 2 · Profile Likelihood &amp; Identifiability</strong>{' '}
-                <span className="part-roadmap-pill">Coming Next</span>
+                <strong>Part 2 · Profile Likelihood &amp; Identifiability:</strong>{' '}
+                <a
+                  href="#parametric/parameter-profile"
+                  className="representation-link"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setModuleSubpage('module-2', 4);
+                  }}
+                >
+                  2A · Parameter Profile &amp; Identifiability
+                </a>{' '}
+                and{' '}
+                <a
+                  href="#parametric/prediction-profile"
+                  className="representation-link"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setModuleSubpage('module-2', 5);
+                  }}
+                >
+                  2B · Prediction Profile Likelihood
+                </a>
                 <span className="representation-desc">
                   {' '}
-                  — trace exact nonlinear valleys (Parameter Profile) and directly bound predictions
-                  under parameter sloppiness (Prediction Profile).
+                  — drop local quadraticity by sweeping exact nonlinear loss valleys to diagnose
+                  identifiability and compute exact asymmetric parameter and prediction CIs.
                 </span>
               </li>
               <li>
                 <strong>Part 3 · Bootstrapping &amp; Resampling</strong>{' '}
-                <span className="part-roadmap-pill">Planned</span>
+                <span className="part-roadmap-pill">Coming Next</span>
                 <span className="representation-desc">
                   {' '}
                   — build Parametric, Residual, and Pairs ensembles and stress-test them under model
@@ -259,7 +295,21 @@ export function ModuleParametric() {
                 className="secondary-btn"
                 onClick={() => setModuleSubpage('module-2', 3)}
               >
-                1C · Laplace Approximation
+                1C · Laplace
+              </button>
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => setModuleSubpage('module-2', 4)}
+              >
+                2A · Parameter Profile
+              </button>
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => setModuleSubpage('module-2', 5)}
+              >
+                2B · Prediction Profile
               </button>
             </div>
           </div>
@@ -268,8 +318,12 @@ export function ModuleParametric() {
         <SubpageFimCurvature {...sharedProps} />
       ) : activeSubpage === 2 ? (
         <SubpageDeltaMethod {...sharedProps} />
-      ) : (
+      ) : activeSubpage === 3 ? (
         <SubpageLaplaceApprox {...sharedProps} />
+      ) : activeSubpage === 4 ? (
+        <SubpageParamProfile {...sharedProps} />
+      ) : (
+        <SubpagePredProfile {...sharedProps} />
       )}
     </SubpageDeck>
   );

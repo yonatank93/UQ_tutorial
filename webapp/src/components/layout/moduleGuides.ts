@@ -95,16 +95,16 @@ export const MODULE_GUIDES: Readonly<Record<ActiveModuleId, readonly SubpageGuid
     {
       badge: 'Module 2 · Overview',
       title: 'Parametric Uncertainty Quantification',
-      summary: 'Climb a five-part assumption ladder on mechanistic models—starting with Part 1 (Local Analytical UQ: FIM, Delta Method, Laplace Approximation).',
+      summary: 'Climb a five-part assumption ladder on mechanistic models—currently covering Part 1 (Local Analytical: FIM, Delta, Laplace) and Part 2 (Profile Likelihood & Identifiability).',
       howToUse: [
-        { lead: 'Navigate by Part:', text: 'Use the top section menu (grouped by Part), the right-edge rail (1A–1C), or ↑/↓ arrow keys.' },
-        { lead: 'Compare canonical models:', text: 'Test flat Linear vs. curved Rational vs. folded Two-Exponential in both Raw (θ) and Log (ln θ) coordinates.' },
-        { lead: 'Follow the duality:', text: 'Each section pairs parameter-space geometry with its forward impact on predictions.' },
+        { lead: 'Navigate by Part:', text: 'Use the top section menu (grouped by Part), the right-edge rail (1A–2B), or ↑/↓ arrow keys.' },
+        { lead: 'Compare canonical models:', text: 'Test flat Linear vs. curved Rational vs. folded Two-Exponential in both Raw (θ) and Log (ln θ) coordinates with editable bounds.' },
+        { lead: 'Follow the duality:', text: 'Each part pairs parameter-space geometry with its forward impact on predictions.' },
       ],
       thingsToTry: [
-        { lead: 'Part 1A (FIM & Curvature):', text: 'Compare exact nonlinear contours and 1-D eigen-axis slices against local quadratic FIM ellipses.' },
-        { lead: 'Part 1B (Delta Method):', text: 'Scrub t* to watch the sensitivity gradient j(t*) rotate against stiff and sloppy axes.' },
-        { lead: 'Part 1C (Laplace MAP):', text: 'Tighten prior σ₀ to see MAP shift along the sloppy axis, then compare against the exact posterior contour.' },
+        { lead: 'Part 1 (Local Analytical):', text: 'Inspect FIM ellipses (1A), Delta Method propagation (1B), and Laplace Bayesian priors (1C).' },
+        { lead: 'Part 2A (Parameter Profile):', text: 'Hit ▶ Sweep to watch the inner 1-D nuisance minimization trace the curved valley ridge and build ΔL_PL.' },
+        { lead: 'Part 2B (Prediction Profile):', text: 'Hit ▶ Sweep q to watch curved iso-prediction contours sweep Parameter Space and yield exact asymmetric prediction CIs.' },
       ],
     },
     {
@@ -150,6 +150,36 @@ export const MODULE_GUIDES: Readonly<Record<ActiveModuleId, readonly SubpageGuid
         { lead: 'Widen σ₀ to 3.0:', text: 'Watch purple Laplace collapse directly onto pink FIM (showing FIM is the flat-prior limit of Laplace!).' },
         { lead: 'Tighten σ₀ to 0.35:', text: 'Watch Sloppy-Axis Share hit >80% as MAP glides along the sloppy valley while staying near the data fit.' },
         { lead: 'Raise Noise σ× to 2.0×:', text: 'Observe the exact teal posterior contour curving outside the purple Laplace ellipse—motivating Part 4 MCMC.' },
+      ],
+    },
+    {
+      badge: 'Module 2 · Part 2A',
+      title: 'Parameter Profile Likelihood & Identifiability',
+      summary: 'Visualize the exact nuisance-minimization sweep that builds ΔL_PL(θᵢ) along curved nonlinear valleys, yielding exact asymmetric Wilks CIs and identifiability classes.',
+      howToUse: [
+        { lead: 'Watch the algorithm live:', text: 'Click ▶ Sweep (or drag anywhere on Parameter Space) to move the indigo slice and watch the top-right 1-D inner minimization find the teal valley floor.' },
+        { lead: 'Read the 1-D slice:', text: 'As the top-right slice bowl rises and falls, its teal minimum height traces out ΔL_PL(θᵢ) in the bottom-right plot.' },
+        { lead: 'Switch profiled axis:', text: 'Toggle between θ₁ and θ₂ in the right sidebar, and compare the exact teal profile against the dashed pink 1A FIM parabola.' },
+      ],
+      thingsToTry: [
+        { lead: 'Test Raw ↔ Log invariance:', text: 'Switch Rational between Raw and Log and note that exp(CI_log) matches CI_raw identically—unlike 1A FIM ellipses!' },
+        { lead: 'Trigger practical unidentifiability:', text: 'Raise Noise σ× toward 2.5× on Rational or Two-Exponential until ΔL_PL stays below the amber Wilks line on one side.' },
+        { lead: 'Verify Linear exactness:', text: 'Switch to Linear to confirm the teal profile coincides with the dashed pink FIM parabola everywhere.' },
+      ],
+    },
+    {
+      badge: 'Module 2 · Part 2B',
+      title: 'Prediction Profile Likelihood',
+      summary: 'Minimize exact loss along curved iso-prediction contours f(t*; θ) = q to obtain exact nonlinear prediction intervals—even when bare parameters are unidentifiable.',
+      howToUse: [
+        { lead: 'Animate the constrained sweep:', text: 'Click ▶ Sweep q (or drag the Probe q slider) to move the curved indigo contour f(t*; θ) = q across Parameter Space.' },
+        { lead: 'Compare top-right vs. bottom-right:', text: 'See how the exact capped teal bar at t* (top-right) matches the Wilks crossings of ΔL_PPL(q) (bottom-right) against 1B’s symmetric pink Delta parabola.' },
+        { lead: 'Probe query times t*:', text: 'Use Anchor / Interp. / Extrap. presets to test interpolation vs. extrapolation skewness.' },
+      ],
+      thingsToTry: [
+        { lead: 'Sloppy parameters, sharp predictions:', text: 'Raise Noise σ× to 2.5× on Rational—parameters turn unidentifiable in 2A yet the prediction CI respects y > 0 cleanly (while Delta crosses below zero!).' },
+        { lead: 'Inspect Two-Exponential:', text: 'Predictions stay tightly bounded even across the exchange-symmetry fold.' },
+        { lead: 'Verify Linear exactness:', text: 'On Linear, the teal Prediction Profile overlaps the dashed pink Delta parabola exactly.' },
       ],
     },
   ],

@@ -383,6 +383,12 @@
   border-bottom: 1px solid var(--border);
 }
 
+.m1-controls-bar.is-stacked {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.28rem;
+}
+
 .m1-panel-active {
   border-color: var(--accent) !important;
   box-shadow: 0 0 0 1px var(--accent-border);

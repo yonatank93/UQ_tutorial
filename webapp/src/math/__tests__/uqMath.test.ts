@@ -7,6 +7,7 @@ import {
   computeFimEllipse,
   computeLaplaceApproximation,
   computeLaplacePriorSweep,
+  computeNuisanceSlice,
   computeParameterProfile,
   computePredictionProfile,
   computePrincipalAxisSlices,
@@ -36,6 +37,7 @@ import {
   sampleCostGrid,
   sampleManifoldMesh,
   samplePosteriorCostGrid,
+  samplePredictionGrid,
   wilksThreshold,
 } from '../index';
 import { linearModel, rationalModel, twoExponentialModel } from '../../models/catalog';
@@ -233,6 +235,61 @@ describe('UQ Lab pure TS mathematical core', () => {
     expect(ppl.ciUpper).not.toBeNull();
     expect(ppl.ciLower!).toBeLessThan(ppl.qHat);
     expect(ppl.ciUpper!).toBeGreaterThan(ppl.qHat);
+
+    // Every finite Prediction Profile point satisfies f(t*; optimalTheta) ~= q and rises monotonically away from qHat
+    const hatIdx = ppl.qGrid.findIndex((q) => Math.abs(q - ppl.qHat) < 1e-12);
+    expect(hatIdx).toBeGreaterThan(0);
+    expect(ppl.deltaCost[hatIdx]).toBeCloseTo(0, 8);
+    for (let i = 0; i < ppl.qGrid.length; i += 1) {
+      if (Number.isFinite(ppl.deltaCost[i])) {
+        const fCheck = rationalModel.predictAt(ppl.optimalThetas[i]!, 1.2);
+        expect(Math.abs(fCheck - ppl.qGrid[i]!)).toBeLessThan(1e-3);
+      }
+    }
+    for (let i = hatIdx + 1; i < ppl.qGrid.length; i += 1) {
+      if (Number.isFinite(ppl.deltaCost[i]) && Number.isFinite(ppl.deltaCost[i - 1])) {
+        expect(ppl.deltaCost[i]!).toBeGreaterThanOrEqual(ppl.deltaCost[i - 1]! - 1e-4);
+      }
+    }
+    for (let i = hatIdx - 1; i >= 0; i -= 1) {
+      if (Number.isFinite(ppl.deltaCost[i]) && Number.isFinite(ppl.deltaCost[i + 1])) {
+        expect(ppl.deltaCost[i]!).toBeGreaterThanOrEqual(ppl.deltaCost[i + 1]! - 1e-4);
+      }
+    }
+
+    // Inner nuisance slice minimum matches exact Parameter Profile value and never exceeds conditional loss
+    const ratProf = computeParameterProfile(
+      rationalModel,
+      0,
+      optRat.theta,
+      rationalModel.defaultObservationPoints,
+      rationalModel.defaultData,
+      rationalModel.defaultSigma,
+      [[0, 4], [0, 4]],
+      0.95,
+      35,
+    );
+    const probeIdx = 8;
+    const slice = computeNuisanceSlice(
+      rationalModel,
+      0,
+      ratProf.grid[probeIdx]!,
+      optRat.theta,
+      ratProf.minCost,
+      rationalModel.defaultObservationPoints,
+      rationalModel.defaultData,
+      rationalModel.defaultSigma,
+      [[0, 4], [0, 4]],
+      ratProf.nuisancePath[probeIdx]![1],
+      45,
+    );
+    expect(slice.optimalDeltaLoss).toBeCloseTo(ratProf.deltaCost[probeIdx]!, 4);
+    expect(slice.optimalDeltaLoss).toBeLessThanOrEqual(slice.conditionalDeltaLoss + 1e-6);
+
+    // Iso-prediction grid extracts non-empty contours at qHat
+    const predGrid = samplePredictionGrid(rationalModel, 1.2, [[0, 4], [0, 4]], 24);
+    const iso = extractContours(predGrid, [ppl.qHat]);
+    expect(iso[0]!.segments.length).toBeGreaterThan(4);
   });
 
   it('runs Parametric, Residual, and Pairs Bootstrap cleanly', () => {

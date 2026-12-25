@@ -27,12 +27,21 @@ export interface PointSeries {
   readonly opacity?: number;
 }
 
+export interface IntervalMarker {
+  readonly x: number;
+  readonly lower: number;
+  readonly upper: number;
+  readonly color: string;
+  readonly width?: number;
+}
+
 export interface PredictionBandPlotProps {
   readonly xDomain: readonly [number, number];
   readonly yDomain?: readonly [number, number];
   readonly bands?: readonly BandLayer[];
   readonly curves?: readonly CurveLayer[];
   readonly points?: readonly PointSeries[];
+  readonly intervalMarkers?: readonly IntervalMarker[];
   readonly shadedZones?: readonly { readonly start: number; readonly end: number; readonly color: string }[];
   readonly verticalLine?: { readonly x: number; readonly color: string; readonly label?: string } | null;
   readonly xLabel?: string;
@@ -52,6 +61,7 @@ export function PredictionBandPlot({
   bands,
   curves,
   points,
+  intervalMarkers,
   shadedZones,
   verticalLine,
   xLabel = 't',
@@ -81,12 +91,16 @@ export function PredictionBandPlot({
       b.lower.forEach(consider);
       b.upper.forEach(consider);
     });
+    intervalMarkers?.forEach((im) => {
+      consider(im.lower);
+      consider(im.upper);
+    });
     if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi - lo < 1e-4) {
       return [-0.5, 1.5];
     }
     const pad = 0.08 * (hi - lo);
     return [lo - pad, hi + pad];
-  }, [yDomain, bands, curves, points]);
+  }, [yDomain, bands, curves, points, intervalMarkers]);
 
   const toX = (x: number) =>
     PAD.left + ((x - xDomain[0]) / Math.max(xDomain[1] - xDomain[0], 1e-9)) * PW;
@@ -205,6 +219,20 @@ export function PredictionBandPlot({
             ) : null}
           </g>
         ) : null}
+
+        {intervalMarkers?.map((im, ii) => {
+          const cx = toX(im.x);
+          const yLo = toY(im.lower);
+          const yHi = toY(im.upper);
+          const w = im.width ?? 3.0;
+          return (
+            <g key={`im-${ii}`}>
+              <line x1={cx} y1={yLo} x2={cx} y2={yHi} stroke={im.color} strokeWidth={w} strokeLinecap="round" />
+              <line x1={cx - 5.5} y1={yLo} x2={cx + 5.5} y2={yLo} stroke={im.color} strokeWidth={w * 0.85} strokeLinecap="round" />
+              <line x1={cx - 5.5} y1={yHi} x2={cx + 5.5} y2={yHi} stroke={im.color} strokeWidth={w * 0.85} strokeLinecap="round" />
+            </g>
+          );
+        })}
 
         {points?.map((ps, pi) => (
           <g key={pi}>

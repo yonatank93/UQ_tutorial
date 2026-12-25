@@ -55,9 +55,12 @@ describe('Uncertainty Quantification Lab SSR & routing', () => {
       />,
     );
     expect(navHtml).toContain('Part 1 · Local Analytical UQ');
+    expect(navHtml).toContain('Part 2 · Profile Likelihood');
     expect(navHtml).toContain('1A');
     expect(navHtml).toContain('1B');
     expect(navHtml).toContain('1C');
+    expect(navHtml).toContain('2A');
+    expect(navHtml).toContain('2B');
 
     const manySubpages: SubpageDefinition<number>[] = Array.from({ length: 10 }, (_, i) => ({
       index: i,
@@ -82,6 +85,8 @@ describe('Uncertainty Quantification Lab SSR & routing', () => {
     expect(parseLocationHash('#parametric/fim-curvature')).toEqual({ tab: 'module-2', subpage: 1 });
     expect(parseLocationHash('#parametric/delta-method')).toEqual({ tab: 'module-2', subpage: 2 });
     expect(parseLocationHash('#parametric/laplace-approximation')).toEqual({ tab: 'module-2', subpage: 3 });
+    expect(parseLocationHash('#parametric/parameter-profile')).toEqual({ tab: 'module-2', subpage: 4 });
+    expect(parseLocationHash('#parametric/prediction-profile')).toEqual({ tab: 'module-2', subpage: 5 });
     for (const mod of ACTIVE_MODULES) {
       for (const sec of mod.subpages) {
         const hash = formatLocationHash(mod.id, sec.index);

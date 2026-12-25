@@ -26,10 +26,10 @@ export const ACTIVE_MODULES: readonly ActiveModuleDescriptor[] = [
     id: 'module-2',
     number: 2,
     navLabel: '2. Parametric UQ',
-    badge: 'Module 2 · Part 1 Active (3 Sections)',
+    badge: 'Module 2 · Parts 1–2 Active (5 Sections)',
     title: 'Parametric Uncertainty Quantification',
     description:
-      'Quantify parameter and predictive uncertainty on mechanistic models—starting with Local Analytical UQ (FIM, Delta Method, Laplace Approximation) with Profile Likelihood, Bootstrapping, Bayesian Sampling, and Comparison following in Parts 2–5.',
+      'Quantify parameter and predictive uncertainty on mechanistic models—covering Part 1 (FIM, Delta Method, Laplace Approximation) and Part 2 (Parameter & Prediction Profile Likelihood), with Bootstrapping, Bayesian Sampling, and Comparison in Parts 3–5.',
     ctaLabel: 'Open Module 2 →',
     subpages: MODULE_TWO_SUBPAGES,
     Component: ModuleParametric,

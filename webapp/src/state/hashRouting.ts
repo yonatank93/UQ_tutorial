@@ -23,7 +23,14 @@ export const MODULE_ROUTES: Readonly<Record<ActiveModuleId, ModuleRouteConfig>> 
   },
   'module-2': {
     slug: 'parametric',
-    subpages: ['overview', 'fim-curvature', 'delta-method', 'laplace-approximation'],
+    subpages: [
+      'overview',
+      'fim-curvature',
+      'delta-method',
+      'laplace-approximation',
+      'parameter-profile',
+      'prediction-profile',
+    ],
   },
   'module-3': {
     slug: 'profile-likelihood',
