@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useId, useMemo } from 'react';
 
 export interface SimpleLineSeries {
   readonly x: readonly number[];
@@ -45,6 +45,7 @@ export function LineChartPlot({
   yLabel = 'y',
   height = 250,
 }: LineChartPlotProps) {
+  const clipId = useId();
   const PW = W - PAD.left - PAD.right;
   const PH = height - PAD.top - PAD.bottom;
 
@@ -87,7 +88,7 @@ export function LineChartPlot({
   return (
     <svg viewBox={`0 0 ${W} ${height}`} className="viz-svg">
       <defs>
-        <clipPath id="line-chart-clip">
+        <clipPath id={clipId}>
           <rect x={PAD.left} y={PAD.top} width={PW} height={PH} />
         </clipPath>
       </defs>
@@ -101,7 +102,7 @@ export function LineChartPlot({
         ))}
       </g>
 
-      <g clipPath="url(#line-chart-clip)">
+      <g clipPath={`url(#${clipId})`}>
         {xSpan ? (
           <rect
             x={toX(xSpan.start)}

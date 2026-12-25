@@ -9,7 +9,7 @@ import {
   predict,
   symmetric2x2Eigen,
 } from './core';
-import type { Bounds, Eigen2x2Result, ModelDefinition, Vector } from './types';
+import type { Bounds, CostGrid, Eigen2x2Result, ModelDefinition, Vector } from './types';
 
 export type ConditioningStatus = 'well-conditioned' | 'ill-conditioned' | 'singular';
 
@@ -22,6 +22,36 @@ export interface FimAnalysisResult {
   readonly status: ConditioningStatus;
   readonly conditionalStd: readonly [number, number];
   readonly marginalStd: readonly [number, number];
+  /** Parameter correlation rho_12 = Cov_12 / sqrt(Cov_11 * Cov_22) */
+  readonly correlation: number;
+}
+
+export interface PrincipalAxisSlicesResult {
+  /** Dimensionless local FIM sigma-units u in [-uMax, uMax] */
+  readonly uGrid: readonly number[];
+  /** Universal local quadratic reference: 0.5 * u^2 */
+  readonly quadraticDeltaCost: readonly number[];
+  /** Exact nonlinear Delta C along stiff eigenvector v1 (NaN outside safe parameter domain) */
+  readonly stiffDeltaCost: readonly number[];
+  /** Exact nonlinear Delta C along sloppy eigenvector v2 (NaN outside safe parameter domain) */
+  readonly sloppyDeltaCost: readonly number[];
+}
+
+export interface DeltaEigenDecompositionResult {
+  readonly tEval: readonly number[];
+  readonly stiffStd: readonly number[];
+  readonly sloppyStd: readonly number[];
+  readonly epistemicStd: readonly number[];
+  /** Fraction of epistemic variance attributable to the sloppy eigenvector v2 */
+  readonly sloppyVarianceShare: readonly number[];
+}
+
+export interface LaplacePriorSweepResult {
+  readonly sigma0Grid: readonly number[];
+  readonly stiffPosteriorStd: readonly number[];
+  readonly sloppyPosteriorStd: readonly number[];
+  readonly stiffDataLimit: number;
+  readonly sloppyDataLimit: number;
 }
 
 export interface DeltaBandResult {
@@ -83,6 +113,11 @@ export function computeFimAnalysis(
   const condStd1 = g11 > cutoff ? 1 / Math.sqrt(g11) : Infinity;
   const margStd0 = status === 'singular' ? Infinity : Math.sqrt(Math.max(0, c00));
   const margStd1 = status === 'singular' ? Infinity : Math.sqrt(Math.max(0, c11));
+  const denomCorr = margStd0 * margStd1;
+  const correlation =
+    status === 'singular' || !Number.isFinite(denomCorr) || denomCorr <= 1e-15
+      ? 0
+      : Math.max(-1, Math.min(1, c01 / denomCorr));
 
   return {
     theta: [theta[0], theta[1]],
@@ -96,6 +131,7 @@ export function computeFimAnalysis(
     status,
     conditionalStd: [condStd0, condStd1],
     marginalStd: [margStd0, margStd1],
+    correlation,
   };
 }
 
@@ -260,4 +296,191 @@ export function computeLaplaceApproximation(
 
 export function fimDeltaCostThreshold(confidence: number, df: 1 | 2 = 2): number {
   return 0.5 * chi2Quantile(confidence, df);
+}
+
+/**
+ * Evaluate exact nonlinear cost rise Delta C along the stiff (v1) and sloppy (v2) FIM eigenvectors
+ * in dimensionless local sigma-units u = s * sqrt(lambda_k), alongside the universal local parabola 0.5 * u^2.
+ */
+export function computePrincipalAxisSlices(
+  model: ModelDefinition,
+  thetaHat: readonly [number, number],
+  fimAnalysis: FimAnalysisResult,
+  observationPoints: Vector,
+  data: Vector,
+  sigma: Vector,
+  uMax = 3.0,
+  nPoints = 81,
+): PrincipalAxisSlicesResult {
+  const c0 = cost(model, thetaHat, observationPoints, data, sigma);
+  const [l1, l2] = fimAnalysis.eigen.eigenvalues;
+  const [v1, v2] = fimAnalysis.eigen.eigenvectors;
+  const p0 = model.parameters[0];
+  const p1 = model.parameters[1];
+  const min0 = p0?.safeMin ?? -100;
+  const max0 = p0?.safeMax ?? 100;
+  const min1 = p1?.safeMin ?? -100;
+  const max1 = p1?.safeMax ?? 100;
+
+  const evalRay = (u: number, lam: number, vec: readonly [number, number]): number => {
+    if (lam <= 1e-12) return NaN;
+    const s = u / Math.sqrt(lam);
+    const th0 = thetaHat[0] + s * vec[0];
+    const th1 = thetaHat[1] + s * vec[1];
+    if (th0 < min0 || th0 > max0 || th1 < min1 || th1 > max1) return NaN;
+    const val = cost(model, [th0, th1], observationPoints, data, sigma) - c0;
+    return Number.isFinite(val) ? Math.max(0, val) : NaN;
+  };
+
+  const count = Math.max(11, nPoints);
+  const uGrid: number[] = [];
+  const quadraticDeltaCost: number[] = [];
+  const stiffDeltaCost: number[] = [];
+  const sloppyDeltaCost: number[] = [];
+
+  for (let i = 0; i < count; i += 1) {
+    const u = -uMax + (2 * uMax * i) / (count - 1);
+    uGrid.push(u);
+    quadraticDeltaCost.push(0.5 * u * u);
+    stiffDeltaCost.push(evalRay(u, l1, v1));
+    sloppyDeltaCost.push(evalRay(u, l2, v2));
+  }
+
+  return { uGrid, quadraticDeltaCost, stiffDeltaCost, sloppyDeltaCost };
+}
+
+/**
+ * Decompose Delta-Method epistemic predictive std across t into stiff (v1) and sloppy (v2) FIM eigenmodes:
+ * Var_epi(t) = (j(t)·v1)^2 / lambda_1 + (j(t)·v2)^2 / lambda_2.
+ */
+export function computeDeltaEigenDecomposition(
+  model: ModelDefinition,
+  thetaHat: readonly [number, number],
+  fimAnalysis: FimAnalysisResult,
+  tEval: Vector,
+): DeltaEigenDecompositionResult {
+  const J = jacobian(model, thetaHat, tEval);
+  const [l1, l2] = fimAnalysis.eigen.eigenvalues;
+  const [v1, v2] = fimAnalysis.eigen.eigenvectors;
+  const cutoff = Math.max(1e-10, 1e-10 * l1);
+  const inv1 = l1 > cutoff ? 1 / l1 : 0;
+  const inv2 = l2 > cutoff ? 1 / l2 : 0;
+
+  const stiffStd: number[] = [];
+  const sloppyStd: number[] = [];
+  const epistemicStd: number[] = [];
+  const sloppyVarianceShare: number[] = [];
+
+  for (let i = 0; i < tEval.length; i += 1) {
+    const j0 = J[i]![0]!;
+    const j1 = J[i]![1]!;
+    const proj1 = j0 * v1[0] + j1 * v1[1];
+    const proj2 = j0 * v2[0] + j1 * v2[1];
+    const var1 = proj1 * proj1 * inv1;
+    const var2 = proj2 * proj2 * inv2;
+    const totVar = var1 + var2;
+    stiffStd.push(Math.sqrt(var1));
+    sloppyStd.push(Math.sqrt(var2));
+    epistemicStd.push(Math.sqrt(totVar));
+    sloppyVarianceShare.push(totVar > 1e-18 ? var2 / totVar : 0);
+  }
+
+  return {
+    tEval: [...tEval],
+    stiffStd,
+    sloppyStd,
+    epistemicStd,
+    sloppyVarianceShare,
+  };
+}
+
+/**
+ * Sweep Gaussian prior width sigma_0 to show how Laplace posterior principal stds
+ * 1 / sqrt(lambda_k + sigma_0^-2) smoothly bridge prior-dominated and data-dominated regimes.
+ */
+export function computeLaplacePriorSweep(
+  fimAnalysis: FimAnalysisResult,
+  sigma0Min = 0.15,
+  sigma0Max = 3.0,
+  nPoints = 64,
+): LaplacePriorSweepResult {
+  const [l1, l2] = fimAnalysis.eigen.eigenvalues;
+  const count = Math.max(12, nPoints);
+  const sigma0Grid: number[] = [];
+  const stiffPosteriorStd: number[] = [];
+  const sloppyPosteriorStd: number[] = [];
+
+  for (let i = 0; i < count; i += 1) {
+    const s0 = sigma0Min + ((sigma0Max - sigma0Min) * i) / (count - 1);
+    const p0 = 1 / (s0 * s0);
+    sigma0Grid.push(s0);
+    stiffPosteriorStd.push(1 / Math.sqrt(Math.max(l1, 0) + p0));
+    sloppyPosteriorStd.push(1 / Math.sqrt(Math.max(l2, 0) + p0));
+  }
+
+  return {
+    sigma0Grid,
+    stiffPosteriorStd,
+    sloppyPosteriorStd,
+    stiffDataLimit: l1 > 1e-10 ? 1 / Math.sqrt(l1) : Infinity,
+    sloppyDataLimit: l2 > 1e-10 ? 1 / Math.sqrt(l2) : Infinity,
+  };
+}
+
+/**
+ * Sample the exact negative log-posterior U(theta) = C(theta) + 0.5 * ||theta - mu0||^2 / sigma0^2
+ * on a 2-D grid so the Laplace Gaussian ellipse can be compared directly against exact posterior contours.
+ */
+export function samplePosteriorCostGrid(
+  model: ModelDefinition,
+  bounds: readonly [Bounds, Bounds],
+  observationPoints: Vector,
+  data: Vector,
+  sigma: Vector,
+  priorMean: readonly [number, number],
+  priorStd: number,
+  resolution = 64,
+): CostGrid {
+  const [bx, by] = bounds;
+  const safeStd = Math.max(priorStd, 0.05);
+  const p0 = 1 / (safeStd * safeStd);
+  const values = new Float64Array(resolution * resolution);
+  let minCost = Infinity;
+  let maxCost = -Infinity;
+
+  for (let row = 0; row < resolution; row += 1) {
+    const ty = by[0] + ((by[1] - by[0]) * row) / (resolution - 1);
+    const d1 = ty - priorMean[1];
+    for (let col = 0; col < resolution; col += 1) {
+      const tx = bx[0] + ((bx[1] - bx[0]) * col) / (resolution - 1);
+      const d0 = tx - priorMean[0];
+      const u = cost(model, [tx, ty], observationPoints, data, sigma) + 0.5 * p0 * (d0 * d0 + d1 * d1);
+      values[row * resolution + col] = u;
+      if (Number.isFinite(u)) {
+        if (u < minCost) minCost = u;
+        if (u > maxCost) maxCost = u;
+      }
+    }
+  }
+  return { resolution, bounds, values, minCost, maxCost };
+}
+
+/**
+ * Compute what fraction of the MAP shift (theta_MAP - theta_MLE) points along the sloppy eigenvector v2.
+ */
+export function computeSloppyShiftShare(
+  thetaMle: readonly [number, number],
+  thetaMap: readonly [number, number],
+  fimAnalysis: FimAnalysisResult,
+): { readonly shiftNorm: number; readonly sloppyShare: number } {
+  const dx = thetaMap[0] - thetaMle[0];
+  const dy = thetaMap[1] - thetaMle[1];
+  const norm2 = dx * dx + dy * dy;
+  if (norm2 <= 1e-18) return { shiftNorm: 0, sloppyShare: 0 };
+  const [, v2] = fimAnalysis.eigen.eigenvectors;
+  const proj2 = dx * v2[0] + dy * v2[1];
+  return {
+    shiftNorm: Math.sqrt(norm2),
+    sloppyShare: Math.min(1, Math.max(0, (proj2 * proj2) / norm2)),
+  };
 }

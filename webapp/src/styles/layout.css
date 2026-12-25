@@ -137,7 +137,24 @@
 }
 
 .section-switcher-menu {
-  width: min(296px, calc(100vw - 2rem));
+  width: min(326px, calc(100vw - 2rem));
+}
+
+.section-switcher-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 0.14rem;
+}
+
+.section-part-header {
+  padding: 0.34rem 0.44rem 0.12rem;
+  margin-top: 0.16rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.66rem;
+  font-weight: 750;
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
+  color: var(--accent);
 }
 
 .module-switcher-head {
@@ -238,14 +255,15 @@
 }
 
 .module-switcher-num {
-  width: 1.48rem;
+  min-width: 1.56rem;
   height: 1.48rem;
+  padding: 0 0.22rem;
   border-radius: 6px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 700;
   background: var(--surface-subtle);
   border: 1px solid var(--border);
@@ -534,6 +552,26 @@
   box-shadow: 0 6px 18px -4px rgba(15, 23, 42, 0.14);
 }
 
+.subpage-dots.is-compact {
+  gap: 0.22rem;
+  padding: 0.32rem 0.24rem;
+}
+
+.subpage-dot-entry {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.22rem;
+}
+
+.subpage-part-gap {
+  width: 14px;
+  height: 1px;
+  background: var(--border);
+  margin: 0.06rem 0;
+  flex: 0 0 auto;
+}
+
 .subpage-rail-divider {
   width: 18px;
   height: 1px;
@@ -570,6 +608,11 @@
   cursor: default;
 }
 
+.subpage-dots.is-compact .subpage-arrow-btn {
+  width: 24px;
+  height: 22px;
+}
+
 .subpage-dot {
   position: relative;
   appearance: none;
@@ -584,11 +627,21 @@
   background: var(--surface-subtle);
   color: var(--text-secondary);
   font-family: var(--mono);
-  font-size: 0.76rem;
+  font-size: 0.72rem;
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
   transition: transform 140ms ease, background 140ms ease, border-color 140ms ease, height 140ms ease;
+}
+
+.subpage-dots.is-compact .subpage-dot {
+  width: 24px;
+  height: 24px;
+  font-size: 0.64rem;
+}
+
+.subpage-dots.is-compact .subpage-dot.is-active {
+  height: 30px;
 }
 
 .subpage-dot:hover {
@@ -1017,6 +1070,21 @@
 
 .representation-desc {
   color: var(--text-secondary);
+}
+
+.part-roadmap-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.04rem 0.44rem;
+  border-radius: 999px;
+  font-size: 0.67rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  vertical-align: middle;
 }
 
 .nav-hint {

@@ -1,16 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
   chainContourSegments,
+  computeDeltaEigenDecomposition,
   computeDeltaMethodBand,
   computeFimAnalysis,
   computeFimEllipse,
   computeLaplaceApproximation,
+  computeLaplacePriorSweep,
   computeParameterProfile,
   computePredictionProfile,
+  computePrincipalAxisSlices,
   computePropagationPipeline,
+  computeSloppyShiftShare,
   computeSourcesAnalysis,
   estimateInadequacyTemperature,
   evaluateUqMethod,
+  extractContours,
   findBestFit,
   finiteDifferenceJacobian,
   fitCalibratedDistanceUq,
@@ -30,6 +35,7 @@ import {
   runSplitConformal,
   sampleCostGrid,
   sampleManifoldMesh,
+  samplePosteriorCostGrid,
   wilksThreshold,
 } from '../index';
 import { linearModel, rationalModel, twoExponentialModel } from '../../models/catalog';
@@ -102,6 +108,84 @@ describe('UQ Lab pure TS mathematical core', () => {
       [1, 1, 1],
     );
     expect(fimFold.status).toBe('singular');
+
+    // Principal-axis curvature slices match 0.5*u^2 identically on Linear, and deviate on Rational
+    const linSlices = computePrincipalAxisSlices(
+      linearModel,
+      optLin.theta,
+      fimLin,
+      linearModel.defaultObservationPoints,
+      linearModel.defaultData,
+      [1, 1, 1],
+      2.0,
+      21,
+    );
+    for (let i = 0; i < linSlices.uGrid.length; i += 1) {
+      expect(linSlices.stiffDeltaCost[i]).toBeCloseTo(linSlices.quadraticDeltaCost[i]!, 5);
+      expect(linSlices.sloppyDeltaCost[i]).toBeCloseTo(linSlices.quadraticDeltaCost[i]!, 5);
+    }
+
+    // Delta eigenmode decomposition sums in quadrature to Delta Method epistemic std
+    const optRat = findBestFit(
+      rationalModel,
+      rationalModel.defaultObservationPoints,
+      rationalModel.defaultData,
+      rationalModel.defaultSigma,
+    );
+    const fimRat = computeFimAnalysis(
+      rationalModel,
+      optRat.theta,
+      rationalModel.defaultObservationPoints,
+      rationalModel.defaultSigma,
+    );
+    expect(Math.abs(fimRat.correlation)).toBeGreaterThan(0.5);
+    const tProbe = [0.2, 1.0, 2.5];
+    const deltaRat = computeDeltaMethodBand(rationalModel, optRat.theta, fimRat.covariance, tProbe, 0.08);
+    const decompRat = computeDeltaEigenDecomposition(rationalModel, optRat.theta, fimRat, tProbe);
+    for (let i = 0; i < tProbe.length; i += 1) {
+      expect(decompRat.epistemicStd[i]).toBeCloseTo(deltaRat.epistemicStd[i]!, 6);
+      expect(Math.hypot(decompRat.stiffStd[i]!, decompRat.sloppyStd[i]!)).toBeCloseTo(
+        decompRat.epistemicStd[i]!,
+        6,
+      );
+      expect(decompRat.sloppyVarianceShare[i]!).toBeGreaterThanOrEqual(0);
+      expect(decompRat.sloppyVarianceShare[i]!).toBeLessThanOrEqual(1);
+    }
+
+    // Laplace prior sweep, exact posterior grid, and sloppy shift share
+    const sweep = computeLaplacePriorSweep(fimRat, 0.2, 2.0, 15);
+    expect(sweep.sloppyPosteriorStd[0]!).toBeLessThan(sweep.sloppyPosteriorStd[14]!);
+    expect(sweep.stiffPosteriorStd[14]!).toBeLessThan(sweep.sloppyPosteriorStd[14]!);
+
+    // Off-diagonal prior pulls MAP strongly along the sloppy eigenvector rather than stiff axis
+    const lapRat = computeLaplaceApproximation(
+      rationalModel,
+      rationalModel.defaultObservationPoints,
+      rationalModel.defaultData,
+      rationalModel.defaultSigma,
+      getDefaultParameterBounds(rationalModel),
+      [2.4, 1.3],
+      0.7,
+      optRat.theta,
+    );
+    const shift = computeSloppyShiftShare(optRat.theta, lapRat.thetaMap, fimRat);
+    expect(shift.shiftNorm).toBeGreaterThan(0.05);
+    expect(shift.sloppyShare).toBeGreaterThan(0.8);
+
+    const postGrid = samplePosteriorCostGrid(
+      rationalModel,
+      getDefaultParameterBounds(rationalModel),
+      rationalModel.defaultObservationPoints,
+      rationalModel.defaultData,
+      rationalModel.defaultSigma,
+      [2.4, 1.3],
+      0.7,
+      24,
+    );
+    expect(postGrid.values.length).toBe(24 * 24);
+    expect(Number.isFinite(postGrid.minCost)).toBe(true);
+    const postContours = extractContours(postGrid, [postGrid.minCost + 1.5]);
+    expect(postContours[0]!.segments.length).toBeGreaterThan(8);
   });
 
   it('computes exact linear & nonlinear Profile Likelihood and Prediction Profile', () => {

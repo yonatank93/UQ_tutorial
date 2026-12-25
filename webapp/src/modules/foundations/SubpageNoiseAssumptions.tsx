@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
+import { LegendSwatch } from '../../components/common/LegendSwatch';
 import { MathFormula } from '../../components/common/MathFormula';
 import { ModelSelectorSidebar } from '../../components/common/ModelSelector';
 import { NoiseDiagnosticPlot } from '../../components/views/NoiseDiagnosticPlot';
@@ -297,7 +298,7 @@ export function SubpageNoiseAssumptions({
                       True <MathFormula tex="\sigma(t)" />
                     </span>
                     <span className="viz-legend-item">
-                      <span className="swatch-line is-dashed" style={{ borderColor: '#356ba3' }} />
+                      <LegendSwatch kind="dashed" color="#356ba3" />
                       Naive <MathFormula tex="\hat{\sigma}" />
                     </span>
                   </>
@@ -419,7 +420,7 @@ export function SubpageNoiseAssumptions({
                 </span>
                 {noiseMode === 'heteroscedastic' ? (
                   <span className="viz-legend-item">
-                    <span className="swatch-line is-dashed" style={{ borderColor: '#c2410c' }} />
+                    <LegendSwatch kind="dashed" color="#c2410c" />
                     True <MathFormula tex="\pm 1.96\,\sigma(t)" />
                   </span>
                 ) : (
@@ -529,7 +530,7 @@ export function SubpageNoiseAssumptions({
                 </span>
                 {noiseMode === 'heteroscedastic' ? (
                   <span className="viz-legend-item">
-                    <span className="swatch-line is-dashed" style={{ borderColor: '#c2410c' }} />
+                    <LegendSwatch kind="dashed" color="#c2410c" />
                     True <MathFormula tex="\pm 1.96\,\sigma(t)" />
                   </span>
                 ) : (

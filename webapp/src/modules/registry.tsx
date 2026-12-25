@@ -1,11 +1,12 @@
 import { MODULE_ONE_SUBPAGES, ModuleFoundations } from './foundations/ModuleFoundations';
+import { MODULE_TWO_SUBPAGES, ModuleParametric } from './parametric/ModuleParametric';
 import type { ActiveModuleDescriptor, ActiveModuleId } from './types';
 
 export type { ActiveModuleDescriptor, ActiveModuleId, ModuleTabId } from './types';
 
 /**
  * Single source of truth for currently published interactive teaching modules.
- * Future modules (2+) are retained in-repo under `src/modules/` and will be
+ * Future modules (3+) are retained in-repo under `src/modules/` and will be
  * registered here as they are reorganized and finalized.
  */
 export const ACTIVE_MODULES: readonly ActiveModuleDescriptor[] = [
@@ -20,6 +21,18 @@ export const ACTIVE_MODULES: readonly ActiveModuleDescriptor[] = [
     ctaLabel: 'Open Module 1 →',
     subpages: MODULE_ONE_SUBPAGES,
     Component: ModuleFoundations,
+  },
+  {
+    id: 'module-2',
+    number: 2,
+    navLabel: '2. Parametric UQ',
+    badge: 'Module 2 · Part 1 Active (3 Sections)',
+    title: 'Parametric Uncertainty Quantification',
+    description:
+      'Quantify parameter and predictive uncertainty on mechanistic models—starting with Local Analytical UQ (FIM, Delta Method, Laplace Approximation) with Profile Likelihood, Bootstrapping, Bayesian Sampling, and Comparison following in Parts 2–5.',
+    ctaLabel: 'Open Module 2 →',
+    subpages: MODULE_TWO_SUBPAGES,
+    Component: ModuleParametric,
   },
 ];
 

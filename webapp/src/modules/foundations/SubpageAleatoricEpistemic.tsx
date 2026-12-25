@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
+import { LegendSwatch } from '../../components/common/LegendSwatch';
 import { MathFormula } from '../../components/common/MathFormula';
 import { ModelSelectorSidebar } from '../../components/common/ModelSelector';
 import { PredictionBandPlot } from '../../components/views/PredictionBandPlot';
@@ -249,7 +250,7 @@ export function SubpageAleatoricEpistemic({
                   Epistemic <MathFormula tex="\sigma_{\mathrm{epi}}" />
                 </span>
                 <span className="viz-legend-item">
-                  <span className="swatch-line is-dashed" style={{ borderColor: '#356ba3' }} />
+                  <LegendSwatch kind="dashed" color="#356ba3" />
                   Aleatoric <MathFormula tex="\sigma" />
                 </span>
                 <span className="viz-legend-item">
@@ -334,7 +335,7 @@ export function SubpageAleatoricEpistemic({
                 </span>
                 {showTrueCurve ? (
                   <span className="viz-legend-item">
-                    <span className="swatch-line is-dashed" style={{ borderColor: '#172b4d' }} />
+                    <LegendSwatch kind="dashed" color="#172b4d" />
                     True <MathFormula tex="f(t;\boldsymbol{\theta}^*)" />
                   </span>
                 ) : null}

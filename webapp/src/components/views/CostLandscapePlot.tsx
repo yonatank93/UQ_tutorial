@@ -15,6 +15,9 @@ export interface PolylineLayer {
   readonly color: string;
   readonly width?: number;
   readonly dashed?: boolean;
+  /** Optional custom SVG stroke-dasharray (e.g. '2 3' for dotted) */
+  readonly dashArray?: string;
+  readonly opacity?: number;
 }
 
 export interface ArrowLayer {
@@ -22,6 +25,8 @@ export interface ArrowLayer {
   readonly to: readonly [number, number];
   readonly color: string;
   readonly width?: number;
+  /** Draw a directional arrowhead triangle at `to` */
+  readonly head?: boolean;
 }
 
 export interface ColoredScatterPoint {
@@ -34,6 +39,16 @@ export interface CostPlotPanZoom {
   readonly onZoomAt: (factor: number, anchor: readonly [number, number]) => void;
   readonly onPanBy: (dx: number, dy: number) => void;
   readonly onReset?: () => void;
+}
+
+export interface DraggableMarkerConfig {
+  readonly pt: readonly [number, number];
+  readonly color: string;
+  readonly shape?: 'circle' | 'square' | 'triangle';
+  /** When true (and panZoom is not active), pointer-down anywhere in the plot starts dragging */
+  readonly allowCanvasDrag?: boolean;
+  readonly ariaLabel?: string;
+  readonly onChange: (nextPt: readonly [number, number]) => void;
 }
 
 export interface CostLandscapePlotProps {
@@ -59,6 +74,8 @@ export interface CostLandscapePlotProps {
   readonly highlightPoint?: readonly [number, number] | null;
   /** Optional scroll-to-zoom & drag-to-pan controller */
   readonly panZoom?: CostPlotPanZoom;
+  /** Optional interactive draggable point marker (e.g. Laplace prior mean μ₀) */
+  readonly draggableMarker?: DraggableMarkerConfig;
 }
 
 function perceptualColor(t: number): [number, number, number] {
@@ -154,12 +171,15 @@ export function CostLandscapePlot({
   arrows,
   highlightPoint,
   panZoom,
+  draggableMarker,
 }: CostLandscapePlotProps) {
   const clipId = useId();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const panLastRef = useRef<{ x: number; y: number } | null>(null);
+  const markerDraggingRef = useRef(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [isMarkerDragging, setIsMarkerDragging] = useState(false);
 
   const [bx, by] = bounds;
   const spanX = Math.max(bx[1] - bx[0], 1e-9);
@@ -234,6 +254,33 @@ export function CostLandscapePlot({
     }
     panLastRef.current = null;
     setIsDragging(false);
+  };
+
+  const handleMarkerPointerDown = (event: ReactPointerEvent<SVGElement>) => {
+    if (!draggableMarker) return;
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    markerDraggingRef.current = true;
+    setIsMarkerDragging(true);
+    const next = clientToParam(event.clientX, event.clientY);
+    if (next) draggableMarker.onChange(next);
+  };
+
+  const handleMarkerPointerMove = (event: ReactPointerEvent<SVGElement>) => {
+    if (!draggableMarker || !markerDraggingRef.current) return;
+    event.stopPropagation();
+    const next = clientToParam(event.clientX, event.clientY);
+    if (next) draggableMarker.onChange(next);
+  };
+
+  const handleMarkerPointerEnd = (event: ReactPointerEvent<SVGElement>) => {
+    if (!markerDraggingRef.current) return;
+    event.stopPropagation();
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    markerDraggingRef.current = false;
+    setIsMarkerDragging(false);
   };
 
   useEffect(() => {
@@ -315,7 +362,11 @@ export function CostLandscapePlot({
           ref={svgRef}
           viewBox={`0 0 ${W} ${H}`}
           className="viz-svg"
-          style={{ position: 'relative', zIndex: 1, touchAction: panZoom?.enabled ? 'none' : undefined }}
+          style={{
+            position: 'relative',
+            zIndex: 1,
+            touchAction: panZoom?.enabled || draggableMarker ? 'none' : undefined,
+          }}
         >
           <defs>
             <clipPath id={clipId}>
@@ -376,6 +427,7 @@ export function CostLandscapePlot({
               const d = line.points
                 .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${toX(pt[0]).toFixed(1)} ${toY(pt[1]).toFixed(1)}`)
                 .join(' ');
+              const dash = line.dashArray ?? (line.dashed ? '6 4' : undefined);
               return (
                 <path
                   key={li}
@@ -383,23 +435,62 @@ export function CostLandscapePlot({
                   fill="none"
                   stroke={line.color}
                   strokeWidth={line.width ?? 2.1}
-                  strokeDasharray={line.dashed ? '5 4' : undefined}
+                  strokeOpacity={line.opacity ?? 1}
+                  strokeDasharray={dash}
                 />
               );
             })}
 
-            {arrows?.map((arr, ai) => (
-              <line
-                key={ai}
-                x1={toX(arr.from[0])}
-                y1={toY(arr.from[1])}
-                x2={toX(arr.to[0])}
-                y2={toY(arr.to[1])}
-                stroke={arr.color}
-                strokeWidth={arr.width ?? 2.4}
-                strokeLinecap="round"
-              />
-            ))}
+            {arrows?.map((arr, ai) => {
+              const x1 = toX(arr.from[0]);
+              const y1 = toY(arr.from[1]);
+              const x2 = toX(arr.to[0]);
+              const y2 = toY(arr.to[1]);
+              const dx = x2 - x1;
+              const dy = y2 - y1;
+              const len = Math.hypot(dx, dy);
+              if (!arr.head || len < 6) {
+                return (
+                  <line
+                    key={ai}
+                    x1={x1}
+                    y1={y1}
+                    x2={x2}
+                    y2={y2}
+                    stroke={arr.color}
+                    strokeWidth={arr.width ?? 2.4}
+                    strokeLinecap="round"
+                  />
+                );
+              }
+              const ux = dx / len;
+              const uy = dy / len;
+              const headLen = 8.5;
+              const headHalfW = 4.2;
+              const bx = x2 - ux * headLen;
+              const by = y2 - uy * headLen;
+              const lx = bx - uy * headHalfW;
+              const ly = by + ux * headHalfW;
+              const rx = bx + uy * headHalfW;
+              const ry = by - ux * headHalfW;
+              return (
+                <g key={ai}>
+                  <line
+                    x1={x1}
+                    y1={y1}
+                    x2={bx}
+                    y2={by}
+                    stroke={arr.color}
+                    strokeWidth={arr.width ?? 2.4}
+                    strokeLinecap="round"
+                  />
+                  <polygon
+                    points={`${x2.toFixed(1)},${y2.toFixed(1)} ${lx.toFixed(1)},${ly.toFixed(1)} ${rx.toFixed(1)},${ry.toFixed(1)}`}
+                    fill={arr.color}
+                  />
+                </g>
+              );
+            })}
 
             {optimum ? (
               <circle
@@ -472,7 +563,79 @@ export function CostLandscapePlot({
               onPointerCancel={handlePointerEnd}
               onDoubleClick={() => panZoom.onReset?.()}
             />
+          ) : draggableMarker?.allowCanvasDrag ? (
+            <rect
+              x={PAD.left}
+              y={PAD.top}
+              width={PW}
+              height={PH}
+              fill="transparent"
+              style={{ cursor: isMarkerDragging ? 'grabbing' : 'crosshair' }}
+              onPointerDown={handleMarkerPointerDown}
+              onPointerMove={handleMarkerPointerMove}
+              onPointerUp={handleMarkerPointerEnd}
+              onPointerCancel={handleMarkerPointerEnd}
+            />
           ) : null}
+
+          {/* Interactive draggable marker rendered above interaction layer */}
+          {draggableMarker ? (() => {
+            const cx = toX(draggableMarker.pt[0]);
+            const cy = toY(draggableMarker.pt[1]);
+            const shape = draggableMarker.shape ?? 'circle';
+            return (
+              <g
+                clipPath={`url(#${clipId})`}
+                role="slider"
+                aria-label={draggableMarker.ariaLabel ?? 'Draggable parameter marker'}
+                style={{ cursor: isMarkerDragging ? 'grabbing' : 'grab' }}
+                onPointerDown={handleMarkerPointerDown}
+                onPointerMove={handleMarkerPointerMove}
+                onPointerUp={handleMarkerPointerEnd}
+                onPointerCancel={handleMarkerPointerEnd}
+              >
+                {/* Soft interactive halo + generous invisible grab target */}
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={isMarkerDragging ? 13.5 : 10.5}
+                  fill={draggableMarker.color}
+                  fillOpacity={isMarkerDragging ? 0.22 : 0.13}
+                  stroke={draggableMarker.color}
+                  strokeOpacity={isMarkerDragging ? 0.75 : 0.45}
+                  strokeWidth={1.1}
+                />
+                <circle cx={cx} cy={cy} r={17} fill="transparent" />
+                {shape === 'triangle' ? (
+                  <polygon
+                    points={`${cx},${cy - 6.5} ${cx - 5.8},${cy + 5} ${cx + 5.8},${cy + 5}`}
+                    fill={draggableMarker.color}
+                    stroke="#ffffff"
+                    strokeWidth={1.4}
+                  />
+                ) : shape === 'square' ? (
+                  <rect
+                    x={cx - 5}
+                    y={cy - 5}
+                    width={10}
+                    height={10}
+                    fill={draggableMarker.color}
+                    stroke="#ffffff"
+                    strokeWidth={1.4}
+                  />
+                ) : (
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={5.5}
+                    fill={draggableMarker.color}
+                    stroke="#ffffff"
+                    strokeWidth={1.5}
+                  />
+                )}
+              </g>
+            );
+          })() : null}
 
           {/* Axes & ticks */}
           <rect x={PAD.left} y={PAD.top} width={PW} height={PH} fill="none" stroke="#94a3b8" strokeWidth={1} />

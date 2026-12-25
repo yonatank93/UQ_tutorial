@@ -5,6 +5,10 @@ export interface SubpageDefinition<TIndex extends number = number> {
   readonly index: TIndex;
   readonly id: string;
   readonly label: string;
+  /** Optional short badge shown on the right rail & section switcher (e.g. '1A', '4C', '5') */
+  readonly badge?: string;
+  /** Optional Part group heading for multi-part modules (e.g. 'Part 1 · Local Analytical') */
+  readonly part?: string;
 }
 
 export interface SubpageDeckProps<TIndex extends number = number> {
@@ -16,8 +20,14 @@ export interface SubpageDeckProps<TIndex extends number = number> {
   readonly children: ReactNode;
 }
 
-export function getSubpageBadge(index: number): string {
-  return index === 0 ? 'i' : String(index);
+export function getSubpageBadge(
+  subpage: number | Pick<SubpageDefinition<number>, 'index' | 'badge'>,
+): string {
+  if (typeof subpage === 'number') {
+    return subpage === 0 ? 'i' : String(subpage);
+  }
+  if (subpage.badge) return subpage.badge;
+  return subpage.index === 0 ? 'i' : String(subpage.index);
 }
 
 /**
@@ -97,9 +107,14 @@ export function SubpageDeck<TIndex extends number>({
     return () => window.removeEventListener('keydown', handleKeyDown);
   });
 
+  const isCompactRail = subpages.length > 8;
+
   return (
     <div className="module-deck">
-      <aside className="subpage-dots" aria-label="Subpage navigation">
+      <aside
+        className={isCompactRail ? 'subpage-dots is-compact' : 'subpage-dots'}
+        aria-label="Subpage navigation"
+      >
         <button
           type="button"
           className="subpage-arrow-btn is-top-btn"
@@ -162,23 +177,29 @@ export function SubpageDeck<TIndex extends number>({
 
         <span className="subpage-rail-divider" aria-hidden="true" />
 
-        {subpages.map((sec) => {
+        {subpages.map((sec, idx) => {
           const isActive = activeSubpage === sec.index;
+          const prev = idx > 0 ? subpages[idx - 1] : undefined;
+          const startsNewPart = Boolean(
+            prev && sec.part && (prev.part ? prev.part !== sec.part : prev.index === 0),
+          );
           return (
-            <button
-              key={`dot-${sec.id}`}
-              type="button"
-              className={isActive ? 'subpage-dot is-active' : 'subpage-dot'}
-              title={sec.label}
-              aria-label={`Go to ${sec.label}`}
-              aria-current={isActive ? 'step' : undefined}
-              onClick={() => onSelect(sec.index)}
-            >
-              <span className="subpage-dot-label" aria-hidden="true">
-                {getSubpageBadge(sec.index)}
-              </span>
-              <span className="subpage-dot-tooltip">{sec.label}</span>
-            </button>
+            <div key={`dot-wrap-${sec.id}`} className="subpage-dot-entry">
+              {startsNewPart ? <span className="subpage-part-gap" aria-hidden="true" /> : null}
+              <button
+                type="button"
+                className={isActive ? 'subpage-dot is-active' : 'subpage-dot'}
+                title={sec.part ? `${sec.part} — ${sec.label}` : sec.label}
+                aria-label={`Go to ${sec.label}`}
+                aria-current={isActive ? 'step' : undefined}
+                onClick={() => onSelect(sec.index)}
+              >
+                <span className="subpage-dot-label" aria-hidden="true">
+                  {getSubpageBadge(sec)}
+                </span>
+                <span className="subpage-dot-tooltip">{sec.label}</span>
+              </button>
+            </div>
           );
         })}
 

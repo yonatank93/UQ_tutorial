@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
+import { LegendSwatch } from '../../components/common/LegendSwatch';
 import { MathFormula } from '../../components/common/MathFormula';
 import { ModelSelectorSidebar } from '../../components/common/ModelSelector';
 import { PredictionBandPlot } from '../../components/views/PredictionBandPlot';
@@ -199,7 +200,7 @@ export function SubpageModelInadequacy({
               </div>
               <div className="viz-legend">
                 <span className="viz-legend-item">
-                  <span className="swatch-line is-dashed" style={{ borderColor: '#c2410c' }} />
+                  <LegendSwatch kind="dashed" color="#c2410c" />
                   Bias <MathFormula tex="\delta_\perp" />
                 </span>
                 <span className="viz-legend-item">
@@ -267,7 +268,7 @@ export function SubpageModelInadequacy({
                   Training (<MathFormula tex="M" />)
                 </span>
                 <span className="viz-legend-item">
-                  <span className="swatch-line is-dashed" style={{ borderColor: '#172b4d' }} />
+                  <LegendSwatch kind="dashed" color="#172b4d" />
                   True <MathFormula tex="f_{\mathrm{true}}" />
                 </span>
                 <span className="viz-legend-item">

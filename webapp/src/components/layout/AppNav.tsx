@@ -27,7 +27,7 @@ function stripNumberPrefix(label: string): string {
 }
 
 function stripSectionPrefix(label: string): string {
-  return label.replace(/^\d+\s*[·.]\s*/, '');
+  return label.replace(/^\d+[A-Za-z]?\s*[·.]\s*/, '');
 }
 
 export function AppNav({
@@ -340,39 +340,45 @@ export function AppNav({
                       </div>
 
                       <div className="module-switcher-list">
-                        {subpages.map((sec) => {
+                        {subpages.map((sec, idx) => {
                           const isActive = sec.index === currentSubpage.index;
+                          const prev = idx > 0 ? subpages[idx - 1] : undefined;
+                          const showPartHeader = Boolean(sec.part && sec.part !== prev?.part);
                           return (
-                            <button
-                              key={sec.id}
-                              type="button"
-                              role="menuitemradio"
-                              aria-checked={isActive}
-                              className={
-                                isActive
-                                  ? 'module-switcher-item section-switcher-item is-active'
-                                  : 'module-switcher-item section-switcher-item'
-                              }
-                              onClick={() => handleSelectSection(sec.index)}
-                            >
-                              <span className="module-switcher-num">
-                                {getSubpageBadge(sec.index)}
-                              </span>
-                              <span className="module-switcher-copy">
-                                <span className="module-switcher-name">
-                                  {stripSectionPrefix(sec.label)}
-                                </span>
-                              </span>
-                              {isActive ? (
-                                <svg
-                                  className="module-switcher-check"
-                                  viewBox="0 0 16 16"
-                                  aria-hidden="true"
-                                >
-                                  <polyline points="3.5,8.5 6.6,11.6 12.8,4.8" />
-                                </svg>
+                            <div key={sec.id} className="section-switcher-entry">
+                              {showPartHeader ? (
+                                <div className="section-part-header">{sec.part}</div>
                               ) : null}
-                            </button>
+                              <button
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={isActive}
+                                className={
+                                  isActive
+                                    ? 'module-switcher-item section-switcher-item is-active'
+                                    : 'module-switcher-item section-switcher-item'
+                                }
+                                onClick={() => handleSelectSection(sec.index)}
+                              >
+                                <span className="module-switcher-num">
+                                  {getSubpageBadge(sec)}
+                                </span>
+                                <span className="module-switcher-copy">
+                                  <span className="module-switcher-name">
+                                    {stripSectionPrefix(sec.label)}
+                                  </span>
+                                </span>
+                                {isActive ? (
+                                  <svg
+                                    className="module-switcher-check"
+                                    viewBox="0 0 16 16"
+                                    aria-hidden="true"
+                                  >
+                                    <polyline points="3.5,8.5 6.6,11.6 12.8,4.8" />
+                                  </svg>
+                                ) : null}
+                              </button>
+                            </div>
                           );
                         })}
                       </div>

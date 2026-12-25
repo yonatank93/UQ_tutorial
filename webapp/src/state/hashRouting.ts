@@ -22,8 +22,8 @@ export const MODULE_ROUTES: Readonly<Record<ActiveModuleId, ModuleRouteConfig>> 
     ],
   },
   'module-2': {
-    slug: 'local-uq',
-    subpages: ['overview', 'fim-ellipses', 'delta-method', 'laplace-approximation'],
+    slug: 'parametric',
+    subpages: ['overview', 'fim-curvature', 'delta-method', 'laplace-approximation'],
   },
   'module-3': {
     slug: 'profile-likelihood',
@@ -47,7 +47,7 @@ export const MODULE_ROUTES: Readonly<Record<ActiveModuleId, ModuleRouteConfig>> 
   },
 };
 
-const PUBLISHED_MODULE_IDS: ReadonlySet<ActiveModuleId> = new Set(['module-1']);
+const PUBLISHED_MODULE_IDS: ReadonlySet<ActiveModuleId> = new Set(['module-1', 'module-2']);
 
 const SLUG_TO_ID: Readonly<Record<string, ActiveModuleId>> = Object.fromEntries(
   (Object.keys(MODULE_ROUTES) as ActiveModuleId[])

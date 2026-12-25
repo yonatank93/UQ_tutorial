@@ -648,7 +648,7 @@ export function ModuleFoundations() {
                     </div>
                     <div className="metric-box">
                       <span className="metric-label">
-                        Min Cost <MathFormula tex="C(\hat{\boldsymbol{\theta}})" />
+                        Min Loss <MathFormula tex="L(\hat{\boldsymbol{\theta}})" />
                       </span>
                       <span className="metric-value">{optimumCost.toFixed(3)}</span>
                     </div>
