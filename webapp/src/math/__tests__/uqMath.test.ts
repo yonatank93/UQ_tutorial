@@ -25,6 +25,7 @@ import {
   getPredictionPresets,
   jacobian,
   makeBenchmarkDataset,
+  makeBootstrapDataset,
   predictDistanceUq,
   predictGaussianProcess,
   reparameterizeModel,
@@ -307,8 +308,25 @@ describe('UQ Lab pure TS mathematical core', () => {
         7,
       );
       expect(res.samples.length).toBeGreaterThan(30);
+      expect(res.replicates.length).toBe(res.samples.length);
       expect(res.paramCiLower[0]).toBeLessThan(res.paramCiUpper[0]);
       expect(res.predStd[1]).toBeGreaterThan(0);
+      if (kind === 'pairs') {
+        const countSum = res.replicates[0]!.drawCounts.reduce((a, b) => a + b, 0);
+        expect(countSum).toBe(ds.tTrain.length);
+      }
+      if (kind === 'residual') {
+        expect(res.replicates[0]!.donorIndices.length).toBe(ds.tTrain.length);
+      }
+    }
+
+    // Multi-model bootstrap dataset generator supports all canonical models & stress regimes
+    for (const mdl of [linearModel, rationalModel, twoExponentialModel]) {
+      for (const reg of ['misspecified', 'heteroscedastic', 'heavy-tailed', 'correlated'] as const) {
+        const bds = makeBootstrapDataset(mdl, reg, 24, 1.0, 19);
+        expect(bds.tTrain.length).toBe(24);
+        expect(bds.yTrueGrid.length).toBe(bds.tGrid.length);
+      }
     }
   });
 

@@ -24,6 +24,8 @@ export interface PointSeries {
   readonly sigma?: readonly number[];
   readonly color: string;
   readonly radius?: number;
+  /** Optional per-point radii (e.g. Pairs Bootstrap draw multiplicity) */
+  readonly radii?: readonly number[];
   readonly opacity?: number;
 }
 
@@ -274,7 +276,7 @@ export function PredictionBandPlot({
                   <circle
                     cx={cx}
                     cy={cy}
-                    r={ps.radius ?? 3.6}
+                    r={ps.radii?.[i] ?? ps.radius ?? 3.6}
                     fill={ps.color}
                     fillOpacity={ps.opacity ?? 0.92}
                     stroke="#ffffff"

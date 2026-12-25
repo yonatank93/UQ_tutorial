@@ -95,16 +95,16 @@ export const MODULE_GUIDES: Readonly<Record<ActiveModuleId, readonly SubpageGuid
     {
       badge: 'Module 2 · Overview',
       title: 'Parametric Uncertainty Quantification',
-      summary: 'Climb a five-part assumption ladder on mechanistic models—currently covering Part 1 (Local Analytical: FIM, Delta, Laplace) and Part 2 (Profile Likelihood & Identifiability).',
+      summary: 'Climb a five-part assumption ladder on mechanistic models—currently covering Part 1 (Local Analytical), Part 2 (Profile Likelihood), and Part 3 (Bootstrapping & Resampling).',
       howToUse: [
-        { lead: 'Navigate by Part:', text: 'Use the top section menu (grouped by Part), the right-edge rail (1A–2B), or ↑/↓ arrow keys.' },
+        { lead: 'Navigate by Part:', text: 'Use the top section menu (grouped by Part), the right-edge rail (1A–3B), or ↑/↓ arrow keys.' },
         { lead: 'Compare canonical models:', text: 'Test flat Linear vs. curved Rational vs. folded Two-Exponential in both Raw (θ) and Log (ln θ) coordinates with editable bounds.' },
         { lead: 'Follow the duality:', text: 'Each part pairs parameter-space geometry with its forward impact on predictions.' },
       ],
       thingsToTry: [
-        { lead: 'Part 1 (Local Analytical):', text: 'Inspect FIM ellipses (1A), Delta Method propagation (1B), and Laplace Bayesian priors (1C).' },
-        { lead: 'Part 2A (Parameter Profile):', text: 'Hit ▶ Sweep to watch the inner 1-D nuisance minimization trace the curved valley ridge and build ΔL_PL.' },
-        { lead: 'Part 2B (Prediction Profile):', text: 'Hit ▶ Sweep q to watch curved iso-prediction contours sweep Parameter Space and yield exact asymmetric prediction CIs.' },
+        { lead: 'Parts 1–2 (Local & Profile):', text: 'Contrast quadratic FIM/Delta/Laplace approximations against exact nonlinear Parameter & Prediction Profile sweeps.' },
+        { lead: 'Part 3A (Bootstrap Ensembles):', text: 'Click ▶ Draw Replicates to see resampled datasets D⁽ᵇ⁾ build the refit cloud and spaghetti prediction band.' },
+        { lead: 'Part 3B (Stress-Testing):', text: 'Pit Parametric against Pairs Bootstrap under Model Inadequacy, Heteroscedasticity, and Heavy-Tailed outliers.' },
       ],
     },
     {
@@ -180,6 +180,36 @@ export const MODULE_GUIDES: Readonly<Record<ActiveModuleId, readonly SubpageGuid
         { lead: 'Sloppy parameters, sharp predictions:', text: 'Raise Noise σ× to 2.5× on Rational—parameters turn unidentifiable in 2A yet the prediction CI respects y > 0 cleanly (while Delta crosses below zero!).' },
         { lead: 'Inspect Two-Exponential:', text: 'Predictions stay tightly bounded even across the exchange-symmetry fold.' },
         { lead: 'Verify Linear exactness:', text: 'On Linear, the teal Prediction Profile overlaps the dashed pink Delta parabola exactly.' },
+      ],
+    },
+    {
+      badge: 'Module 2 · Part 3A',
+      title: 'Bootstrap Ensembles: Parametric, Residual & Pairs',
+      summary: 'Generate parameter clouds and spaghetti prediction bands empirically by resampling datasets and refitting—watching individual replicates build the ensemble.',
+      howToUse: [
+        { lead: 'Watch resampling live:', text: 'Click ▶ Draw Replicates or Next b → to inspect single resampled datasets D⁽ᵇ⁾ (top-right) and watch their refits populate Parameter Space and Prediction Space.' },
+        { lead: 'Compare the three recipes:', text: 'Parametric adds N(0, σ²) around the initial fit ŷ; Residual adds resampled observed residuals around ŷ; Pairs draws original (t_m, y_m) points directly with replacement.' },
+        { lead: 'Tune B and resample:', text: 'Adjust Replicates B or click Resample to test Monte Carlo interval stability.' },
+      ],
+      thingsToTry: [
+        { lead: 'Inspect Pairs multiplicity:', text: 'On Pairs Bootstrap, notice gray skipped points (0×) and enlarged indigo points drawn 2× or 3× in D⁽ᵇ⁾.' },
+        { lead: 'Compare against 1A FIM:', text: 'Raise Noise σ× on Rational to watch the teal bootstrap cloud curve along the banana valley beyond the dashed pink FIM ellipse.' },
+        { lead: 'Check small vs. large B:', text: 'Set B = 30 and click Resample repeatedly to see why B ≥ 100 stabilizes empirical tail quantiles.' },
+      ],
+    },
+    {
+      badge: 'Module 2 · Part 3B',
+      title: 'Stress-Testing Bootstrap Assumptions',
+      summary: 'Directly test FIM/Delta, Parametric, Residual, and Pairs Bootstrap against Model Inadequacy, Heteroscedastic σ(t), Heavy-Tailed outliers, and Correlated AR(1) noise on shared vertical scales.',
+      howToUse: [
+        { lead: 'Switch stress regimes:', text: 'Compare 1. Well-Specified, 2. Inadequacy, 3. Heteroscedastic, 4. Heavy-Tailed, and 5. Correlated (AR(1)).' },
+        { lead: 'Swap Left / Right methods:', text: 'Defaults to Parametric vs. Pairs, and lets you switch either panel to Resid. on the identical Y-axis scale.' },
+        { lead: 'Vary data size M:', text: 'Drag M from 16 to 48 under Inadequacy to see even Pairs shrink around the biased best-fit projection.' },
+      ],
+      thingsToTry: [
+        { lead: 'Pick 3. Heteroscedastic:', text: 'Switch the Left plot to Resid. to see Residual Bootstrap smear noisy right-side errors onto the quiet left, while Pairs stays tight left and wide right.' },
+        { lead: 'Pick 4. Heavy-Tailed:', text: 'Notice both Residual and Pairs capture outlier-driven fit volatility that Gaussian Parametric Bootstrap misses.' },
+        { lead: 'Pick 5. Correlated:', text: 'Watch Parametric, Residual, AND Pairs all turn overconfident when serial correlation breaks the i.i.d. independence assumption!' },
       ],
     },
   ],

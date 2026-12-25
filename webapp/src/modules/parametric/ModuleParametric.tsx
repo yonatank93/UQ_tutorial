@@ -12,6 +12,8 @@ import {
 import type { Bounds, ParameterizationMode } from '../../math';
 import { getModelById } from '../../models/catalog';
 import { useLabStore } from '../../state/useLabStore';
+import { SubpageBootstrapEnsembles } from './SubpageBootstrapEnsembles';
+import { SubpageBootstrapStress } from './SubpageBootstrapStress';
 import { SubpageDeltaMethod } from './SubpageDeltaMethod';
 import { SubpageFimCurvature } from './SubpageFimCurvature';
 import { SubpageLaplaceApprox } from './SubpageLaplaceApprox';
@@ -65,6 +67,20 @@ export const MODULE_TWO_SUBPAGES: readonly SubpageDefinition<number>[] = [
     label: '2B · Prediction Profile Likelihood',
     badge: '2B',
     part: 'Part 2 · Profile Likelihood',
+  },
+  {
+    index: 6,
+    id: 'm2-boot-ensembles',
+    label: '3A · Bootstrap Ensembles',
+    badge: '3A',
+    part: 'Part 3 · Bootstrapping & Resampling',
+  },
+  {
+    index: 7,
+    id: 'm2-boot-stress',
+    label: '3B · Stress-Testing Assumptions',
+    badge: '3B',
+    part: 'Part 3 · Bootstrapping & Resampling',
   },
 ];
 
@@ -130,6 +146,7 @@ export function ModuleParametric() {
   };
 
   const sharedProps = {
+    baseModel,
     model,
     paramMode,
     bounds,
@@ -235,17 +252,38 @@ export function ModuleParametric() {
                 </span>
               </li>
               <li>
-                <strong>Part 3 · Bootstrapping &amp; Resampling</strong>{' '}
-                <span className="part-roadmap-pill">Coming Next</span>
+                <strong>Part 3 · Bootstrapping &amp; Resampling:</strong>{' '}
+                <a
+                  href="#parametric/bootstrap-ensembles"
+                  className="representation-link"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setModuleSubpage('module-2', 6);
+                  }}
+                >
+                  3A · Bootstrap Ensembles
+                </a>{' '}
+                and{' '}
+                <a
+                  href="#parametric/bootstrap-stress-testing"
+                  className="representation-link"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setModuleSubpage('module-2', 7);
+                  }}
+                >
+                  3B · Stress-Testing Assumptions
+                </a>
                 <span className="representation-desc">
                   {' '}
-                  — build Parametric, Residual, and Pairs ensembles and stress-test them under model
-                  inadequacy and broken noise assumptions.
+                  — estimate sampling distributions empirically via Parametric, Residual, and Pairs
+                  resampling, then test robustness under model inadequacy, heteroscedasticity, and
+                  heavy tails.
                 </span>
               </li>
               <li>
                 <strong>Part 4 · Bayesian Sampling</strong>{' '}
-                <span className="part-roadmap-pill">Planned</span>
+                <span className="part-roadmap-pill">Coming Next</span>
                 <span className="representation-desc">
                   {' '}
                   — sample full non-Gaussian posteriors with Metropolis–Hastings, Affine-Invariant
@@ -311,6 +349,20 @@ export function ModuleParametric() {
               >
                 2B · Prediction Profile
               </button>
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => setModuleSubpage('module-2', 6)}
+              >
+                3A · Bootstrap Ensembles
+              </button>
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => setModuleSubpage('module-2', 7)}
+              >
+                3B · Stress-Testing
+              </button>
             </div>
           </div>
         </section>
@@ -322,8 +374,12 @@ export function ModuleParametric() {
         <SubpageLaplaceApprox {...sharedProps} />
       ) : activeSubpage === 4 ? (
         <SubpageParamProfile {...sharedProps} />
-      ) : (
+      ) : activeSubpage === 5 ? (
         <SubpagePredProfile {...sharedProps} />
+      ) : activeSubpage === 6 ? (
+        <SubpageBootstrapEnsembles {...sharedProps} />
+      ) : (
+        <SubpageBootstrapStress {...sharedProps} />
       )}
     </SubpageDeck>
   );

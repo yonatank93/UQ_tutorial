@@ -21,6 +21,7 @@ import {
 import type { Bounds, ModelDefinition, ParameterizationMode } from '../../math';
 
 export interface ParametricSharedProps {
+  readonly baseModel: ModelDefinition;
   readonly model: ModelDefinition;
   readonly paramMode: ParameterizationMode;
   readonly bounds: readonly [Bounds, Bounds];

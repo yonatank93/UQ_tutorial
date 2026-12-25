@@ -30,6 +30,8 @@ export const MODULE_ROUTES: Readonly<Record<ActiveModuleId, ModuleRouteConfig>> 
       'laplace-approximation',
       'parameter-profile',
       'prediction-profile',
+      'bootstrap-ensembles',
+      'bootstrap-stress-testing',
     ],
   },
   'module-3': {
