@@ -277,8 +277,8 @@ export function ModuleParametric() {
                 <span className="representation-desc">
                   {' '}
                   — estimate sampling distributions empirically via Parametric, Residual, and Pairs
-                  resampling, then test robustness under model inadequacy, heteroscedasticity, and
-                  heavy tails.
+                  resampling, then test robustness under model inadequacy, heteroscedasticity,
+                  heavy tails, and correlated noise.
                 </span>
               </li>
               <li>
@@ -321,48 +321,9 @@ export function ModuleParametric() {
               >
                 Begin Part 1A: FIM &amp; Local Curvature →
               </button>
-              <button
-                type="button"
-                className="secondary-btn"
-                onClick={() => setModuleSubpage('module-2', 2)}
-              >
-                1B · Delta Method
-              </button>
-              <button
-                type="button"
-                className="secondary-btn"
-                onClick={() => setModuleSubpage('module-2', 3)}
-              >
-                1C · Laplace
-              </button>
-              <button
-                type="button"
-                className="secondary-btn"
-                onClick={() => setModuleSubpage('module-2', 4)}
-              >
-                2A · Parameter Profile
-              </button>
-              <button
-                type="button"
-                className="secondary-btn"
-                onClick={() => setModuleSubpage('module-2', 5)}
-              >
-                2B · Prediction Profile
-              </button>
-              <button
-                type="button"
-                className="secondary-btn"
-                onClick={() => setModuleSubpage('module-2', 6)}
-              >
-                3A · Bootstrap Ensembles
-              </button>
-              <button
-                type="button"
-                className="secondary-btn"
-                onClick={() => setModuleSubpage('module-2', 7)}
-              >
-                3B · Stress-Testing
-              </button>
+              <span className="nav-hint">
+                Or click any section above, or use the right-edge rail / ↑ ↓ keys to navigate.
+              </span>
             </div>
           </div>
         </section>
