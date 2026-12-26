@@ -97,7 +97,7 @@ export const MODULE_GUIDES: Readonly<Record<ActiveModuleId, readonly SubpageGuid
       title: 'Parametric Uncertainty Quantification',
       summary: 'Climb a five-part assumption ladder on mechanistic models—covering Local Analytical UQ (Part 1), Profile Likelihood (Part 2), Bootstrapping (Part 3), Bayesian Sampling (Part 4), and Head-to-Head Comparison (Part 5).',
       howToUse: [
-        { lead: 'Navigate by Part:', text: 'Use the top section menu (grouped by Part), the right-edge rail (1A–5), or ↑/↓ arrow keys.' },
+        { lead: 'Navigate by Part:', text: 'Use the top section menu (grouped by Part), the right-edge Part rail (hover any Part pill 1–4 for its subpages), or ↑/↓ arrow keys.' },
         { lead: 'Compare canonical models:', text: 'Test flat Linear vs. curved Rational vs. folded Two-Exponential in both Raw (θ) and Log (ln θ) coordinates with editable bounds.' },
         { lead: 'Follow the duality:', text: 'Each part pairs parameter-space geometry with its forward impact on predictions.' },
       ],

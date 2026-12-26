@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 export interface SubpageDefinition<TIndex extends number = number> {
@@ -20,6 +20,13 @@ export interface SubpageDeckProps<TIndex extends number = number> {
   readonly children: ReactNode;
 }
 
+interface RailGroup<TIndex extends number = number> {
+  readonly id: string;
+  readonly partLabel?: string;
+  readonly partBadge: string;
+  readonly items: readonly SubpageDefinition<TIndex>[];
+}
+
 export function getSubpageBadge(
   subpage: number | Pick<SubpageDefinition<number>, 'index' | 'badge'>,
 ): string {
@@ -30,9 +37,62 @@ export function getSubpageBadge(
   return subpage.index === 0 ? 'i' : String(subpage.index);
 }
 
+function stripSubpagePrefix(label: string): string {
+  return label.replace(/^\d+[A-Za-z]?\s*[·.]\s*/, '');
+}
+
+function derivePartBadge<TIndex extends number>(
+  partLabel: string | undefined,
+  items: readonly SubpageDefinition<TIndex>[],
+): string {
+  const firstBadge = getSubpageBadge(items[0]!);
+  if (items.length <= 1) return firstBadge;
+  const numFromPart = partLabel?.match(/Part\s+(\d+)/i)?.[1];
+  if (numFromPart) return numFromPart;
+  const stripped = firstBadge.replace(/[A-Za-z]+$/, '');
+  return stripped || firstBadge;
+}
+
+function buildRailGroups<TIndex extends number>(
+  subpages: readonly SubpageDefinition<TIndex>[],
+): readonly RailGroup<TIndex>[] {
+  const hasParts = subpages.some((sec) => Boolean(sec.part));
+  if (!hasParts) {
+    return subpages.map((sec) => ({
+      id: sec.id,
+      partBadge: getSubpageBadge(sec),
+      items: [sec],
+    }));
+  }
+
+  const groups: RailGroup<TIndex>[] = [];
+  for (const sec of subpages) {
+    const last = groups[groups.length - 1];
+    if (sec.part && last && last.partLabel === sec.part) {
+      const nextItems = [...last.items, sec];
+      groups[groups.length - 1] = {
+        ...last,
+        items: nextItems,
+        partBadge: derivePartBadge(sec.part, nextItems),
+      };
+    } else {
+      const items = [sec];
+      groups.push({
+        id: sec.part ? `part-${sec.id}` : sec.id,
+        partLabel: sec.part,
+        partBadge: derivePartBadge(sec.part, items),
+        items,
+      });
+    }
+  }
+  return groups;
+}
+
 /**
  * Full-viewport discrete subpage deck aligned with Model Manifold Lab:
- * - Prominent right-edge vertical pill rail (Back to top, Previous, numbered pills with tooltips, Next)
+ * - Prominent right-edge vertical pill rail (Back to top, Previous, Part/Section pills, Next)
+ * - Multi-part modules collapse to one Part pill per group (showing the active subpage badge,
+ *   e.g. '4B') with a hover/focus/click flyout menu for 1-click access to every subpage
  * - Keyboard navigation (ArrowUp / ArrowDown / PageUp / PageDown)
  * - Zero mouse-wheel page hijacking: wheel scrolling stays scoped to content and interactive plots
  */
@@ -45,6 +105,8 @@ export function SubpageDeck<TIndex extends number>({
   children,
 }: SubpageDeckProps<TIndex>) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const railRef = useRef<HTMLElement | null>(null);
+  const [pinnedFlyoutId, setPinnedFlyoutId] = useState<string | null>(null);
 
   const firstIndex = subpages[0]!.index;
   const lastIndex = subpages[subpages.length - 1]!.index;
@@ -53,7 +115,10 @@ export function SubpageDeck<TIndex extends number>({
     subpages.findIndex((sec) => sec.index === activeSubpage),
   );
 
+  const railGroups = useMemo(() => buildRailGroups(subpages), [subpages]);
+
   const stepPrev = () => {
+    setPinnedFlyoutId(null);
     if (onPrev) {
       onPrev();
       return;
@@ -63,6 +128,7 @@ export function SubpageDeck<TIndex extends number>({
   };
 
   const stepNext = () => {
+    setPinnedFlyoutId(null);
     if (onNext) {
       onNext();
       return;
@@ -72,6 +138,7 @@ export function SubpageDeck<TIndex extends number>({
   };
 
   useEffect(() => {
+    setPinnedFlyoutId(null);
     if (viewportRef.current) {
       viewportRef.current.scrollTop = 0;
     }
@@ -79,6 +146,25 @@ export function SubpageDeck<TIndex extends number>({
       window.scrollTo(0, 0);
     }
   }, [activeSubpage]);
+
+  useEffect(() => {
+    if (!pinnedFlyoutId) return undefined;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && railRef.current && !railRef.current.contains(target)) {
+        setPinnedFlyoutId(null);
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPinnedFlyoutId(null);
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [pinnedFlyoutId]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -107,11 +193,12 @@ export function SubpageDeck<TIndex extends number>({
     return () => window.removeEventListener('keydown', handleKeyDown);
   });
 
-  const isCompactRail = subpages.length > 8;
+  const isCompactRail = railGroups.length > 8;
 
   return (
     <div className="module-deck">
       <aside
+        ref={railRef}
         className={isCompactRail ? 'subpage-dots is-compact' : 'subpage-dots'}
         aria-label="Subpage navigation"
       >
@@ -119,7 +206,10 @@ export function SubpageDeck<TIndex extends number>({
           type="button"
           className="subpage-arrow-btn is-top-btn"
           disabled={activeSubpage === firstIndex}
-          onClick={() => onSelect(firstIndex)}
+          onClick={() => {
+            setPinnedFlyoutId(null);
+            onSelect(firstIndex);
+          }}
           title="Back to top (Overview)"
           aria-label="Back to top"
         >
@@ -177,28 +267,113 @@ export function SubpageDeck<TIndex extends number>({
 
         <span className="subpage-rail-divider" aria-hidden="true" />
 
-        {subpages.map((sec, idx) => {
-          const isActive = activeSubpage === sec.index;
-          const prev = idx > 0 ? subpages[idx - 1] : undefined;
-          const startsNewPart = Boolean(
-            prev && sec.part && (prev.part ? prev.part !== sec.part : prev.index === 0),
-          );
+        {railGroups.map((group) => {
+          const activeItem = group.items.find((sec) => sec.index === activeSubpage) ?? null;
+          const isActiveGroup = activeItem !== null;
+          const isMulti = group.items.length > 1;
+          const displayBadge = activeItem ? getSubpageBadge(activeItem) : group.partBadge;
+          const isPinned = pinnedFlyoutId === group.id;
+
+          if (!isMulti) {
+            const sec = group.items[0]!;
+            return (
+              <div key={`dot-wrap-${group.id}`} className="subpage-dot-entry">
+                <button
+                  type="button"
+                  className={isActiveGroup ? 'subpage-dot is-active' : 'subpage-dot'}
+                  title={sec.part ? `${sec.part} — ${sec.label}` : sec.label}
+                  aria-label={`Go to ${sec.label}`}
+                  aria-current={isActiveGroup ? 'step' : undefined}
+                  onClick={() => {
+                    setPinnedFlyoutId(null);
+                    onSelect(sec.index);
+                  }}
+                >
+                  <span className="subpage-dot-label" aria-hidden="true">
+                    {displayBadge}
+                  </span>
+                  <span className="subpage-dot-tooltip">{sec.label}</span>
+                </button>
+              </div>
+            );
+          }
+
           return (
-            <div key={`dot-wrap-${sec.id}`} className="subpage-dot-entry">
-              {startsNewPart ? <span className="subpage-part-gap" aria-hidden="true" /> : null}
+            <div
+              key={`dot-wrap-${group.id}`}
+              className={
+                isPinned
+                  ? 'subpage-dot-entry has-flyout is-flyout-open'
+                  : 'subpage-dot-entry has-flyout'
+              }
+            >
               <button
                 type="button"
-                className={isActive ? 'subpage-dot is-active' : 'subpage-dot'}
-                title={sec.part ? `${sec.part} — ${sec.label}` : sec.label}
-                aria-label={`Go to ${sec.label}`}
-                aria-current={isActive ? 'step' : undefined}
-                onClick={() => onSelect(sec.index)}
+                className={
+                  isActiveGroup
+                    ? 'subpage-dot is-active has-subpages'
+                    : 'subpage-dot has-subpages'
+                }
+                aria-label={
+                  group.partLabel
+                    ? `${group.partLabel} (${group.items.length} sections)`
+                    : `Part ${group.partBadge}`
+                }
+                aria-haspopup="menu"
+                aria-expanded={isPinned}
+                aria-current={isActiveGroup ? 'step' : undefined}
+                onClick={() => {
+                  if (isActiveGroup) {
+                    setPinnedFlyoutId((prev) => (prev === group.id ? null : group.id));
+                  } else {
+                    setPinnedFlyoutId(null);
+                    onSelect(group.items[0]!.index);
+                  }
+                }}
               >
                 <span className="subpage-dot-label" aria-hidden="true">
-                  {getSubpageBadge(sec)}
+                  {displayBadge}
                 </span>
-                <span className="subpage-dot-tooltip">{sec.label}</span>
               </button>
+
+              <div
+                className="subpage-part-flyout"
+                role="menu"
+                aria-label={group.partLabel ?? `Part ${group.partBadge}`}
+              >
+                <div className="subpage-part-flyout-card">
+                  {group.partLabel ? (
+                    <div className="subpage-part-flyout-header">{group.partLabel}</div>
+                  ) : null}
+                  {group.items.map((sec) => {
+                    const isSecActive = sec.index === activeSubpage;
+                    return (
+                      <button
+                        key={sec.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={isSecActive}
+                        className={
+                          isSecActive
+                            ? 'subpage-part-flyout-item is-active'
+                            : 'subpage-part-flyout-item'
+                        }
+                        onClick={() => {
+                          setPinnedFlyoutId(null);
+                          onSelect(sec.index);
+                        }}
+                      >
+                        <span className="subpage-part-flyout-badge" aria-hidden="true">
+                          {getSubpageBadge(sec)}
+                        </span>
+                        <span className="subpage-part-flyout-text">
+                          {stripSubpagePrefix(sec.label)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           );
         })}

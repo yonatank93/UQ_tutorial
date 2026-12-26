@@ -558,6 +558,7 @@
 }
 
 .subpage-dot-entry {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -570,6 +571,138 @@
   background: var(--border);
   margin: 0.06rem 0;
   flex: 0 0 auto;
+}
+
+.subpage-dot.has-subpages::before {
+  content: '';
+  position: absolute;
+  left: -3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: background 140ms ease, transform 140ms ease;
+}
+
+.subpage-dot.has-subpages:hover::before,
+.subpage-dot-entry.has-flyout:hover > .subpage-dot.has-subpages::before,
+.subpage-dot-entry.is-flyout-open > .subpage-dot.has-subpages::before {
+  background: var(--accent);
+  transform: translateY(-50%) scale(1.2);
+}
+
+.subpage-dot.is-active.has-subpages::before {
+  background: var(--accent-strong);
+}
+
+/* Hover/focus/pinned flyout menu for multi-subpage Part pills (with seamless hover bridge) */
+.subpage-part-flyout {
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  transform: translateY(-50%) translateX(4px);
+  padding-right: 10px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 40;
+  transition: opacity 130ms ease, transform 130ms ease, visibility 130ms ease;
+}
+
+.subpage-dot-entry.has-flyout:hover .subpage-part-flyout,
+.subpage-dot-entry.has-flyout:focus-within .subpage-part-flyout,
+.subpage-dot-entry.has-flyout.is-flyout-open .subpage-part-flyout {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(-50%) translateX(0);
+}
+
+.subpage-part-flyout-card {
+  min-width: 224px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 0.34rem;
+  box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 0.14rem;
+}
+
+.subpage-part-flyout-header {
+  font-family: var(--sans);
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  padding: 0.22rem 0.44rem 0.28rem;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 0.12rem;
+  white-space: nowrap;
+}
+
+.subpage-part-flyout-item {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 0.48rem;
+  width: 100%;
+  padding: 0.32rem 0.44rem;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+
+.subpage-part-flyout-item:hover {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.subpage-part-flyout-item.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-strong);
+  font-weight: 650;
+}
+
+.subpage-part-flyout-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 20px;
+  padding: 0 0.26rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-family: var(--mono);
+  font-size: 0.67rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.subpage-part-flyout-item.is-active .subpage-part-flyout-badge {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--button-text);
+}
+
+.subpage-part-flyout-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .subpage-rail-divider {
@@ -644,7 +777,9 @@
   height: 30px;
 }
 
-.subpage-dot:hover {
+.subpage-dot:hover,
+.subpage-dot-entry.has-flyout:hover > .subpage-dot:not(.is-active),
+.subpage-dot-entry.is-flyout-open > .subpage-dot:not(.is-active) {
   border-color: var(--accent);
   color: var(--accent-strong);
   background: var(--accent-soft);

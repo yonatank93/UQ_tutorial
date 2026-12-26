@@ -90,20 +90,36 @@ describe('Uncertainty Quantification Lab SSR & routing', () => {
     expect(navHtml).toContain('4C');
     expect(navHtml).toContain('4D');
 
-    const manySubpages: SubpageDefinition<number>[] = Array.from({ length: 10 }, (_, i) => ({
-      index: i,
-      id: `s-${i}`,
-      label: i === 0 ? 'Overview' : `${i} · Sec ${i}`,
-      badge: i === 0 ? 'i' : `${Math.ceil(i / 2)}A`,
-      part: i === 0 ? undefined : `Part ${Math.ceil(i / 2)}`,
-    }));
-    const deckHtml = renderToStaticMarkup(
-      <SubpageDeck subpages={manySubpages} activeSubpage={1} onSelect={() => {}}>
+    const groupedSubpages: SubpageDefinition<number>[] = [
+      { index: 0, id: 's-0', label: 'Overview', badge: 'i' },
+      { index: 1, id: 's-1', label: '1A · Alpha', badge: '1A', part: 'Part 1 · First' },
+      { index: 2, id: 's-2', label: '1B · Beta', badge: '1B', part: 'Part 1 · First' },
+      { index: 3, id: 's-3', label: '2A · Gamma', badge: '2A', part: 'Part 2 · Second' },
+      { index: 4, id: 's-4', label: '2B · Delta', badge: '2B', part: 'Part 2 · Second' },
+    ];
+    const groupedDeckHtml = renderToStaticMarkup(
+      <SubpageDeck subpages={groupedSubpages} activeSubpage={2} onSelect={() => {}}>
         <div>body</div>
       </SubpageDeck>,
     );
-    expect(deckHtml).toContain('subpage-dots is-compact');
-    expect(deckHtml).toContain('subpage-part-gap');
+    expect(groupedDeckHtml).not.toContain('subpage-dots is-compact');
+    expect(groupedDeckHtml).toContain('subpage-part-flyout');
+    expect(groupedDeckHtml).toContain('Part 1 · First');
+    expect(groupedDeckHtml).toContain('>1B<');
+    expect(groupedDeckHtml).toContain('>2<');
+
+    const flatManySubpages: SubpageDefinition<number>[] = Array.from({ length: 10 }, (_, i) => ({
+      index: i,
+      id: `f-${i}`,
+      label: i === 0 ? 'Overview' : `${i} · Sec ${i}`,
+      badge: i === 0 ? 'i' : String(i),
+    }));
+    const flatDeckHtml = renderToStaticMarkup(
+      <SubpageDeck subpages={flatManySubpages} activeSubpage={1} onSelect={() => {}}>
+        <div>body</div>
+      </SubpageDeck>,
+    );
+    expect(flatDeckHtml).toContain('subpage-dots is-compact');
   });
 
   it('round-trips canonical hash routes cleanly and redirects unpublished slugs to home', () => {
