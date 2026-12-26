@@ -67,7 +67,7 @@ def plot_cost_surface(
     ax.contour(P0, P1, shifted, levels=np.geomspace(1e-2, max(float(np.max(shifted)), 1.0), 10),
                colors="#172b4d", linewidths=0.55, alpha=0.4)
     cbar = plt.colorbar(im, ax=ax, pad=0.02)
-    cbar.set_label(r"$\log(1 + \Delta C / s)$")
+    cbar.set_label(r"$\log(1 + \Delta L / s)$")
     if bestfit is not None:
         ax.plot(bestfit[0], bestfit[1], "o", color=PALETTE["opt"], markeredgecolor="#172b4d",
                 ms=7, zorder=10, label=r"Best fit $\hat{\theta}$")

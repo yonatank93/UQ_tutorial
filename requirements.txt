@@ -2,7 +2,6 @@ numpy>=1.24
 scipy>=1.11
 matplotlib>=3.8
 emcee>=3.1
-git+https://github.com/yonatank93/ptemcee.git@enhance_v1.0.0
 tqdm>=4.65
 corner>=2.2
 jupyter>=1.0

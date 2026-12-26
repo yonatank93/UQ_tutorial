@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Install the local uq_tutorial package after repo2docker copies src/ and pyproject.toml
+python -m pip install --no-deps --no-build-isolation -e .
