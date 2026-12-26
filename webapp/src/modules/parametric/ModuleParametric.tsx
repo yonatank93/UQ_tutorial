@@ -14,6 +14,7 @@ import { getModelById } from '../../models/catalog';
 import { useLabStore } from '../../state/useLabStore';
 import { SubpageBootstrapEnsembles } from './SubpageBootstrapEnsembles';
 import { SubpageBootstrapStress } from './SubpageBootstrapStress';
+import { SubpageComparison } from './SubpageComparison';
 import { SubpageDeltaMethod } from './SubpageDeltaMethod';
 import { SubpageFimCurvature } from './SubpageFimCurvature';
 import { SubpageLaplaceApprox } from './SubpageLaplaceApprox';
@@ -113,6 +114,13 @@ export const MODULE_TWO_SUBPAGES: readonly SubpageDefinition<number>[] = [
     label: '4D · Parallel Tempering & Inadequacy (T*)',
     badge: '4D',
     part: 'Part 4 · Bayesian Sampling',
+  },
+  {
+    index: 12,
+    id: 'm2-comparison',
+    label: '5 · Head-to-Head Parametric Comparison',
+    badge: '5',
+    part: 'Part 5 · Synthesis & Comparison',
   },
 ];
 
@@ -366,12 +374,22 @@ export function ModuleParametric() {
                 </span>
               </li>
               <li>
-                <strong>Part 5 · Head-to-Head Parametric Comparison</strong>{' '}
-                <span className="part-roadmap-pill">Planned</span>
+                <strong>Part 5 · Synthesis &amp; Comparison:</strong>{' '}
+                <a
+                  href="#parametric/comparison"
+                  className="representation-link"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setModuleSubpage('module-2', 12);
+                  }}
+                >
+                  5 · Head-to-Head Parametric Comparison
+                </a>
                 <span className="representation-desc">
                   {' '}
-                  — superimpose FIM, Laplace, Profile, Bootstrap, and MCMC/HMC on the same loss
-                  landscape and prediction space.
+                  — superimpose FIM/Delta, Laplace, Profile Likelihood, Bootstrap, and MCMC/PT on
+                  the exact same loss landscape and prediction space to compare assumptions,
+                  intervals, and failure modes directly.
                 </span>
               </li>
             </ol>
@@ -421,8 +439,10 @@ export function ModuleParametric() {
         <SubpageMcmcEnsemble {...sharedProps} />
       ) : activeSubpage === 10 ? (
         <SubpageMcmcHmc {...sharedProps} />
-      ) : (
+      ) : activeSubpage === 11 ? (
         <SubpageMcmcTempering {...sharedProps} />
+      ) : (
+        <SubpageComparison {...sharedProps} />
       )}
     </SubpageDeck>
   );

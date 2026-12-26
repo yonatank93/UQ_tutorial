@@ -95,16 +95,16 @@ export const MODULE_GUIDES: Readonly<Record<ActiveModuleId, readonly SubpageGuid
     {
       badge: 'Module 2 · Overview',
       title: 'Parametric Uncertainty Quantification',
-      summary: 'Climb a five-part assumption ladder on mechanistic models—currently covering Part 1 (Local Analytical), Part 2 (Profile Likelihood), and Part 3 (Bootstrapping & Resampling).',
+      summary: 'Climb a five-part assumption ladder on mechanistic models—covering Local Analytical UQ (Part 1), Profile Likelihood (Part 2), Bootstrapping (Part 3), Bayesian Sampling (Part 4), and Head-to-Head Comparison (Part 5).',
       howToUse: [
-        { lead: 'Navigate by Part:', text: 'Use the top section menu (grouped by Part), the right-edge rail (1A–3B), or ↑/↓ arrow keys.' },
+        { lead: 'Navigate by Part:', text: 'Use the top section menu (grouped by Part), the right-edge rail (1A–5), or ↑/↓ arrow keys.' },
         { lead: 'Compare canonical models:', text: 'Test flat Linear vs. curved Rational vs. folded Two-Exponential in both Raw (θ) and Log (ln θ) coordinates with editable bounds.' },
         { lead: 'Follow the duality:', text: 'Each part pairs parameter-space geometry with its forward impact on predictions.' },
       ],
       thingsToTry: [
         { lead: 'Parts 1–2 (Local & Profile):', text: 'Contrast quadratic FIM/Delta/Laplace approximations against exact nonlinear Parameter & Prediction Profile sweeps.' },
-        { lead: 'Part 3A (Bootstrap Ensembles):', text: 'Click ▶ Draw Replicates to see resampled datasets D⁽ᵇ⁾ build the refit cloud and spaghetti prediction band.' },
-        { lead: 'Part 3B (Stress-Testing):', text: 'Pit Parametric against Pairs Bootstrap under Model Inadequacy, Heteroscedasticity, and Heavy-Tailed outliers.' },
+        { lead: 'Parts 3–4 (Bootstrap & Bayesian MCMC):', text: 'Watch empirical resampling replicates, animated MH/Ensemble/HMC samplers, and Parallel Tempering across twin modes and misspecified models.' },
+        { lead: 'Part 5 (Head-to-Head Comparison):', text: 'Superimpose all five method families on identical data to see where they agree and where assumptions break.' },
       ],
     },
     {
@@ -269,6 +269,22 @@ export const MODULE_GUIDES: Readonly<Record<ActiveModuleId, readonly SubpageGuid
       thingsToTry: [
         { lead: 'Compare Cold-Only vs. PT:', text: 'On Two-Exponential, verify the untempered cold chain stays trapped ~100%/0% in one mode while PT achieves balanced twin-mode sampling at exact T=1.' },
         { lead: 'Compare χ²/dof vs. Sethna T*:', text: 'Notice why χ²/dof still narrows as M grows while T* = χ²/P preserves coverage on misspecified data.' },
+      ],
+    },
+    {
+      badge: 'Module 2 · Part 5',
+      title: 'Head-to-Head Parametric UQ Comparison',
+      summary: 'Superimpose FIM/Delta, Laplace, Profile Likelihood, Bootstrap, and MCMC (HMC or Parallel Tempering) on the exact same model, dataset, and query point t*.',
+      howToUse: [
+        { lead: 'Step through the synthesis:', text: 'Walk from 1. Linear Limit → 2. Curvature → 3. Priors → 4. Multimodality, using the contextual preset button whenever you want to load a textbook example.' },
+        { lead: 'Isolate any method pair:', text: 'Click method chips in the top bar (or rows in the Head-to-Head Scorecard) to toggle overlays on both Parameter Space and Input–Output Space.' },
+        { lead: 'Probe any query time t*:', text: 'Click directly on the Input–Output plot (or scrub Query t*) to compare all five predictive intervals against the exact capped teal PPL bracket.' },
+      ],
+      thingsToTry: [
+        { lead: 'Verify the Linear limit:', text: 'Switch to Linear with σ₀ ≥ 2.5 and see Width Spread @ t* drop near 1.0× as all five methods coincide.' },
+        { lead: 'Expose curvature on Rational:', text: 'Raise Noise σ× to 1.8× on Rational to watch Profile, Bootstrap, and MCMC peel away from symmetric FIM & Laplace ellipses.' },
+        { lead: 'Test Priors vs. Likelihood:', text: 'Tighten Prior σ₀ to 0.45 and watch Laplace & MCMC pull toward μ₀ while FIM, Profile, and Bootstrap stay fixed.' },
+        { lead: 'Unlock twin modes on Two-Exponential:', text: 'Load Two-Exponential and switch MCMC Engine from HMC to Parallel Temp. to recover both parameter modes while verifying prediction symmetry.' },
       ],
     },
   ],

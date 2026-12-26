@@ -5,7 +5,8 @@ import { AppNav } from './components/layout/AppNav';
 import { SubpageDeck } from './components/layout/SubpageDeck';
 import type { SubpageDefinition } from './components/layout/SubpageDeck';
 import { getDefaultParameterBounds, reparameterizeModel } from './math';
-import { rationalModel, twoExponentialModel } from './models/catalog';
+import { linearModel, rationalModel, twoExponentialModel } from './models/catalog';
+import { SubpageComparison } from './modules/parametric/SubpageComparison';
 import { SubpageMcmcEnsemble } from './modules/parametric/SubpageMcmcEnsemble';
 import { SubpageMcmcHmc } from './modules/parametric/SubpageMcmcHmc';
 import { SubpageMcmcMh } from './modules/parametric/SubpageMcmcMh';
@@ -64,6 +65,7 @@ describe('Uncertainty Quantification Lab SSR & routing', () => {
     expect(navHtml).toContain('Part 2 · Profile Likelihood');
     expect(navHtml).toContain('Part 3 · Bootstrapping &amp; Resampling');
     expect(navHtml).toContain('Part 4 · Bayesian Sampling');
+    expect(navHtml).toContain('Part 5 · Synthesis &amp; Comparison');
     expect(navHtml).toContain('1A');
     expect(navHtml).toContain('1B');
     expect(navHtml).toContain('1C');
@@ -107,6 +109,7 @@ describe('Uncertainty Quantification Lab SSR & routing', () => {
     expect(parseLocationHash('#parametric/mcmc-ensemble')).toEqual({ tab: 'module-2', subpage: 9 });
     expect(parseLocationHash('#parametric/mcmc-hmc')).toEqual({ tab: 'module-2', subpage: 10 });
     expect(parseLocationHash('#parametric/mcmc-tempering')).toEqual({ tab: 'module-2', subpage: 11 });
+    expect(parseLocationHash('#parametric/comparison')).toEqual({ tab: 'module-2', subpage: 12 });
     for (const mod of ACTIVE_MODULES) {
       for (const sec of mod.subpages) {
         const hash = formatLocationHash(mod.id, sec.index);
@@ -155,5 +158,14 @@ describe('Uncertainty Quantification Lab SSR & routing', () => {
     expect(ptHtml).toContain('4D · Parallel Tempering');
     expect(ptHtml).toContain('▶ Animate');
     expect(ptHtml).not.toContain('NaN');
+
+    for (const mdl of [linearModel, rationalModel, twoExponentialModel]) {
+      const cmpHtml = renderToStaticMarkup(<SubpageComparison {...makeProps(mdl)} />);
+      expect(cmpHtml).toContain('5 · Head-to-Head Parametric UQ Comparison');
+      expect(cmpHtml).toContain('FIM / Delta');
+      expect(cmpHtml).toContain('Profile');
+      expect(cmpHtml).toContain('stroke="#0f766e"');
+      expect(cmpHtml).not.toContain('NaN');
+    }
   });
 });

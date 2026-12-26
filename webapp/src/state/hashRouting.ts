@@ -36,6 +36,7 @@ export const MODULE_ROUTES: Readonly<Record<ActiveModuleId, ModuleRouteConfig>> 
       'mcmc-ensemble',
       'mcmc-hmc',
       'mcmc-tempering',
+      'comparison',
     ],
   },
   'module-3': {
