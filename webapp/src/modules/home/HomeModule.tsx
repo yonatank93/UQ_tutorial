@@ -81,6 +81,16 @@ const UQ_REFERENCES: readonly ReferenceItem[] = [
     summary: 'Introduces tempered Bayesian ensembles with sampling temperature T to capture systematic model inadequacy.',
   },
   {
+    id: 'goodman-weare-2010',
+    title: 'Ensemble Samplers with Affine Invariance',
+    authors: 'J. Goodman and J. Weare',
+    venue: 'Communications in Applied Mathematics and Computational Science 5(1), 65–80',
+    year: 2010,
+    url: 'https://doi.org/10.2140/camcos.2010.5.65',
+    linkLabel: 'DOI',
+    summary: 'Introduces the gradient-free stretch-move ensemble sampler whose mixing speed is invariant under linear parameter rescaling.',
+  },
+  {
     id: 'rasmussen-2006',
     title: 'Gaussian Processes for Machine Learning',
     authors: 'C. E. Rasmussen and C. K. I. Williams',

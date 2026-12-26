@@ -14,6 +14,8 @@ import {
   computePropagationPipeline,
   computeSloppyShiftShare,
   computeSourcesAnalysis,
+  createMcmcStream,
+  createParallelTemperingStream,
   estimateInadequacyTemperature,
   evaluateUqMethod,
   extractContours,
@@ -357,6 +359,15 @@ describe('UQ Lab pure TS mathematical core', () => {
       expect(mcmc.acceptanceRate).toBeGreaterThan(0.05);
       expect(mcmc.ess[0]).toBeGreaterThan(5);
       expect(Number.isFinite(mcmc.rhatMulti)).toBe(true);
+      if (sampler === 'mh') {
+        expect(mcmc.mhMoves?.length).toBeGreaterThan(20);
+      } else if (sampler === 'ensemble') {
+        expect(mcmc.ensembleMoves?.length).toBeGreaterThan(20);
+        expect(mcmc.ensembleMoves![0]!.swarmSnapshot.length).toBe(8);
+      } else {
+        expect(mcmc.hmcTrajectories?.length).toBeGreaterThan(20);
+        expect(Number.isFinite(mcmc.meanAbsDeltaH)).toBe(true);
+      }
     }
 
     const pt = runParallelTempering(
@@ -375,6 +386,100 @@ describe('UQ Lab pure TS mathematical core', () => {
     );
     expect(pt.samplesByTemp.length).toBe(3);
     expect(pt.swapRates.length).toBe(2);
+    expect(pt.swapSnapshots.length).toBeGreaterThan(10);
+
+    // On Two-Exponential twin modes, untempered cold chain stays trapped while Parallel Tempering crosses cleanly
+    const biDs = makeBootstrapDataset(twoExponentialModel, 'well-specified', 10, 0.36, 41);
+    const startMode1: [number, number] = [0.32, 2.18];
+    const coldTrapped = runParallelTempering(
+      twoExponentialModel,
+      biDs.tTrain,
+      biDs.yTrain,
+      biDs.sigmaTrain,
+      [[0, 4], [0, 4]],
+      startMode1,
+      [2.0, 2.0],
+      2.2,
+      [1.0],
+      300,
+      8,
+      52,
+      false,
+    );
+    const ptCrossed = runParallelTempering(
+      twoExponentialModel,
+      biDs.tTrain,
+      biDs.yTrain,
+      biDs.sigmaTrain,
+      [[0, 4], [0, 4]],
+      startMode1,
+      [2.0, 2.0],
+      2.2,
+      [1.0, 4.0, 16.0, 64.0],
+      300,
+      8,
+      52,
+      true,
+    );
+    expect(coldTrapped.modeFractionUpper).toBeGreaterThan(0.92);
+    expect(ptCrossed.modeFractionUpper).toBeGreaterThan(0.18);
+    expect(ptCrossed.modeFractionUpper).toBeLessThan(0.82);
+
+    // Streaming MCMC steppers support unlimited incremental advancement with bounded memory & exact histograms
+    for (const sampler of ['mh', 'ensemble', 'hmc'] as const) {
+      const stream = createMcmcStream({
+        model: rationalModel,
+        observationPoints: rationalModel.defaultObservationPoints,
+        data: rationalModel.defaultData,
+        sigma: rationalModel.defaultSigma,
+        bounds: [[0, 4], [0, 4]],
+        startCenter: [0.9, 1.1],
+        priorMean: [2.0, 2.0],
+        priorStd: 1.5,
+        sampler,
+        nWalkers: 6,
+        stepScale: 0.14,
+        stretchA: 2.0,
+        hmcStepSize: 0.07,
+        hmcLeapfrogSteps: 8,
+        seed: 77,
+      });
+      stream.advance(120);
+      expect(stream.getStepCount()).toBe(120);
+      expect(stream.getTotalDraws()).toBe(720);
+      const h1 = stream.getHistograms();
+      expect(h1.binsX.reduce((a, b) => a + b, 0)).toBe(720);
+      stream.advance(250);
+      expect(stream.getStepCount()).toBe(370);
+      expect(stream.getCloud().length).toBeLessThanOrEqual(900);
+      const trace = stream.getTracePlotData(0, 4, 200);
+      expect(trace.x.length).toBeLessThanOrEqual(202);
+      expect(trace.x[trace.x.length - 1]).toBe(370);
+      const diag = stream.getDiagnostics();
+      expect(diag.ess[0]).toBeGreaterThan(5);
+      expect(Number.isFinite(diag.rhatMulti)).toBe(true);
+    }
+
+    // Parallel Tempering stream populates twin modes in PT while Cold-Only stays trapped
+    const ptStream = createParallelTemperingStream(
+      twoExponentialModel,
+      biDs.tTrain,
+      biDs.yTrain,
+      biDs.sigmaTrain,
+      [[0, 4], [0, 4]],
+      startMode1,
+      [2.0, 2.0],
+      2.2,
+      [1.0, 4.0, 16.0, 64.0],
+      8,
+      52,
+    );
+    ptStream.advance(260);
+    const ptSt = ptStream.getState();
+    expect(ptSt.coldOnlyModeUpper).toBeGreaterThan(0.92);
+    expect(ptSt.rungModeUpper[0]!).toBeGreaterThan(0.18);
+    expect(ptSt.rungModeUpper[0]!).toBeLessThan(0.82);
+    expect(ptSt.ptColdHistX.reduce((a, b) => a + b, 0)).toBe(ptSt.totalColdDraws);
   });
 
   it('runs GP, Feature-Space Distance UQ, Conformal Prediction & Calibration metrics', () => {

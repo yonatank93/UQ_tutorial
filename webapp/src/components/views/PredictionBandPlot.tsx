@@ -48,14 +48,13 @@ export interface PredictionBandPlotProps {
   readonly verticalLine?: { readonly x: number; readonly color: string; readonly label?: string } | null;
   readonly xLabel?: string;
   readonly yLabel?: string;
+  readonly height?: number;
   readonly onClickCanvas?: (t: number, y: number) => void;
 }
 
 const W = 480;
-const H = 280;
 const PAD = { left: 48, right: 16, top: 14, bottom: 36 };
 const PW = W - PAD.left - PAD.right;
-const PH = H - PAD.top - PAD.bottom;
 
 export function PredictionBandPlot({
   xDomain,
@@ -68,8 +67,11 @@ export function PredictionBandPlot({
   verticalLine,
   xLabel = 't',
   yLabel = 'y(t)',
+  height = 280,
   onClickCanvas,
 }: PredictionBandPlotProps) {
+  const H = height;
+  const PH = H - PAD.top - PAD.bottom;
   const clipId = useId();
   const computedYDomain = useMemo((): readonly [number, number] => {
     if (yDomain) return yDomain;

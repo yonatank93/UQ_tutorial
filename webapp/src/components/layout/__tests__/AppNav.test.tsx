@@ -47,7 +47,7 @@ describe('AppNav breadcrumb & next-module navigation', () => {
     const lastPublishedHtml = renderToStaticMarkup(
       <AppNav
         activeTab="module-2"
-        activeSubpage={7}
+        activeSubpage={11}
         onSelectTab={() => {}}
         onSelectSubpage={() => {}}
       />,

@@ -7,6 +7,7 @@ export * from './fim';
 export * from './profileLikelihood';
 export * from './bootstrap';
 export * from './mcmc';
+export * from './mcmcStream';
 export * from './gp';
 export * from './distance';
 export * from './conformal';

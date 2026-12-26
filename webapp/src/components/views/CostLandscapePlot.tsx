@@ -25,8 +25,28 @@ export interface ArrowLayer {
   readonly to: readonly [number, number];
   readonly color: string;
   readonly width?: number;
+  readonly opacity?: number;
   /** Draw a directional arrowhead triangle at `to` */
   readonly head?: boolean;
+}
+
+export interface RingMarker {
+  readonly pt: readonly [number, number];
+  readonly radiusPx: number;
+  readonly color: string;
+  readonly opacity?: number;
+  readonly width?: number;
+  readonly dashed?: boolean;
+}
+
+export interface MarginalHistogramConfig {
+  readonly binsX: readonly number[];
+  readonly binsY: readonly number[];
+  /** Optional reference Gaussian [mean, std] (e.g. 1C Laplace marginal) drawn as dashed pink curve */
+  readonly refGaussianX?: readonly [number, number];
+  readonly refGaussianY?: readonly [number, number];
+  readonly color?: string;
+  readonly refColor?: string;
 }
 
 export interface ColoredScatterPoint {
@@ -64,6 +84,7 @@ export interface CostLandscapePlotProps {
     readonly pt: readonly [number, number];
     readonly color: string;
     readonly shape?: 'circle' | 'square' | 'triangle';
+    readonly opacity?: number;
     readonly label?: string;
   }[];
   readonly showFold?: boolean;
@@ -71,6 +92,8 @@ export interface CostLandscapePlotProps {
   readonly coloredPoints?: readonly ColoredScatterPoint[];
   readonly polylines?: readonly PolylineLayer[];
   readonly arrows?: readonly ArrowLayer[];
+  readonly ringMarkers?: readonly RingMarker[];
+  readonly marginals?: MarginalHistogramConfig;
   readonly highlightPoint?: readonly [number, number] | null;
   /** Optional scroll-to-zoom & drag-to-pan controller */
   readonly panZoom?: CostPlotPanZoom;
@@ -149,11 +172,11 @@ function renderTexAxisLabel(label: string) {
   );
 }
 
-const W = 420;
-const H = 340;
-const PAD = { left: 48, right: 16, top: 14, bottom: 38 };
-const PW = W - PAD.left - PAD.right;
-const PH = H - PAD.top - PAD.bottom;
+const BASE_W = 420;
+const BASE_H = 340;
+const MARGINAL_W = 520;
+const MARGINAL_H = 420;
+const BASE_PAD = { left: 48, right: 16, top: 14, bottom: 38 };
 
 export function CostLandscapePlot({
   costGrid,
@@ -169,6 +192,8 @@ export function CostLandscapePlot({
   coloredPoints,
   polylines,
   arrows,
+  ringMarkers,
+  marginals,
   highlightPoint,
   panZoom,
   draggableMarker,
@@ -180,6 +205,14 @@ export function CostLandscapePlot({
   const markerDraggingRef = useRef(false);
   const [isDragging, setIsDragging] = useState(false);
   const [isMarkerDragging, setIsMarkerDragging] = useState(false);
+
+  const W = marginals ? MARGINAL_W : BASE_W;
+  const H = marginals ? MARGINAL_H : BASE_H;
+  const PAD = marginals
+    ? { left: BASE_PAD.left, right: 86, top: 76, bottom: BASE_PAD.bottom }
+    : BASE_PAD;
+  const PW = W - PAD.left - PAD.right;
+  const PH = H - PAD.top - PAD.bottom;
 
   const [bx, by] = bounds;
   const spanX = Math.max(bx[1] - bx[0], 1e-9);
@@ -200,7 +233,7 @@ export function CostLandscapePlot({
       const v = Math.min(1, Math.max(0, 1 - (svgY - PAD.top) / PH));
       return [bx[0] + u * spanX, by[0] + v * spanY];
     },
-    [bx, by, spanX, spanY],
+    [bx, by, spanX, spanY, W, H, PAD.left, PAD.top, PW, PH],
   );
 
   // Non-passive wheel listener for smooth cursor-anchored zoom
@@ -324,12 +357,31 @@ export function CostLandscapePlot({
     [by, spanY],
   );
 
+  // Pack each contour level into a single memoized SVG path so 60 FPS animation stays featherlight
+  const contourPaths = useMemo(
+    () =>
+      contours.map((lvl) => {
+        let d = '';
+        for (let si = 0; si < lvl.segments.length; si += 1) {
+          const seg = lvl.segments[si]!;
+          const x1 = PAD.left + ((seg[0][0] - bx[0]) / spanX) * PW;
+          const y1 = PAD.top + PH - ((seg[0][1] - by[0]) / spanY) * PH;
+          const x2 = PAD.left + ((seg[1][0] - bx[0]) / spanX) * PW;
+          const y2 = PAD.top + PH - ((seg[1][1] - by[0]) / spanY) * PH;
+          d += `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)} `;
+        }
+        return d;
+      }),
+    [contours, bx, by, spanX, spanY, PAD.left, PAD.top, PW, PH],
+  );
+
   return (
     <div
       style={{
         position: 'relative',
         width: '100%',
         height: '100%',
+        containerType: 'size',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -339,7 +391,7 @@ export function CostLandscapePlot({
         style={{
           position: 'relative',
           aspectRatio: `${W} / ${H}`,
-          height: '100%',
+          width: `min(100cqw, calc(100cqh * ${W} / ${H}))`,
           maxWidth: '100%',
           maxHeight: '100%',
         }}
@@ -375,19 +427,18 @@ export function CostLandscapePlot({
           </defs>
 
           <g clipPath={`url(#${clipId})`}>
-            {contours.map((lvl, li) => (
-              <g key={li} stroke="#172b4d" strokeOpacity={0.34} strokeWidth={0.85} fill="none">
-                {lvl.segments.map((seg, si) => (
-                  <line
-                    key={si}
-                    x1={toX(seg[0][0])}
-                    y1={toY(seg[0][1])}
-                    x2={toX(seg[1][0])}
-                    y2={toY(seg[1][1])}
-                  />
-                ))}
-              </g>
-            ))}
+            {contourPaths.map((d, li) =>
+              d ? (
+                <path
+                  key={li}
+                  d={d}
+                  stroke="#172b4d"
+                  strokeOpacity={0.34}
+                  strokeWidth={0.85}
+                  fill="none"
+                />
+              ) : null,
+            )}
 
             {showFold ? (
               <line
@@ -459,6 +510,7 @@ export function CostLandscapePlot({
                     y2={y2}
                     stroke={arr.color}
                     strokeWidth={arr.width ?? 2.4}
+                    strokeOpacity={arr.opacity ?? 1}
                     strokeLinecap="round"
                   />
                 );
@@ -474,7 +526,7 @@ export function CostLandscapePlot({
               const rx = bx + uy * headHalfW;
               const ry = by - ux * headHalfW;
               return (
-                <g key={ai}>
+                <g key={ai} opacity={arr.opacity ?? 1}>
                   <line
                     x1={x1}
                     y1={y1}
@@ -492,6 +544,20 @@ export function CostLandscapePlot({
               );
             })}
 
+            {ringMarkers?.map((rm, ri) => (
+              <circle
+                key={`rm-${ri}`}
+                cx={toX(rm.pt[0])}
+                cy={toY(rm.pt[1])}
+                r={Math.max(1, rm.radiusPx)}
+                fill="none"
+                stroke={rm.color}
+                strokeWidth={rm.width ?? 1.8}
+                strokeOpacity={rm.opacity ?? 0.75}
+                strokeDasharray={rm.dashed ? '4 3' : undefined}
+              />
+            ))}
+
             {optimum ? (
               <circle
                 cx={toX(optimum[0])}
@@ -506,6 +572,7 @@ export function CostLandscapePlot({
             {secondaryMarkers?.map((m, mi) => {
               const cx = toX(m.pt[0]);
               const cy = toY(m.pt[1]);
+              const op = m.opacity ?? 1;
               if (m.shape === 'square') {
                 return (
                   <rect
@@ -515,7 +582,9 @@ export function CostLandscapePlot({
                     width={9}
                     height={9}
                     fill={m.color}
+                    fillOpacity={op}
                     stroke="#ffffff"
+                    strokeOpacity={op}
                     strokeWidth={1.3}
                   />
                 );
@@ -526,13 +595,25 @@ export function CostLandscapePlot({
                     key={mi}
                     points={`${cx},${cy - 5.5} ${cx - 5},${cy + 4.5} ${cx + 5},${cy + 4.5}`}
                     fill={m.color}
+                    fillOpacity={op}
                     stroke="#ffffff"
+                    strokeOpacity={op}
                     strokeWidth={1.2}
                   />
                 );
               }
               return (
-                <circle key={mi} cx={cx} cy={cy} r={4.5} fill={m.color} stroke="#ffffff" strokeWidth={1.3} />
+                <circle
+                  key={mi}
+                  cx={cx}
+                  cy={cy}
+                  r={4.5}
+                  fill={m.color}
+                  fillOpacity={op}
+                  stroke="#ffffff"
+                  strokeOpacity={op}
+                  strokeWidth={1.3}
+                />
               );
             })}
 
@@ -639,6 +720,174 @@ export function CostLandscapePlot({
 
           {/* Axes & ticks */}
           <rect x={PAD.left} y={PAD.top} width={PW} height={PH} fill="none" stroke="#94a3b8" strokeWidth={1} />
+
+          {/* Optional Chi-Feng style top & right live marginal distribution strips */}
+          {marginals ? (() => {
+            const barColor = marginals.color ?? '#0f766e';
+            const refColor = marginals.refColor ?? '#db2777';
+            const stripGap = 5;
+            const topBaseY = PAD.top - stripGap;
+            const topH = PAD.top - stripGap - 6;
+            const rightBaseX = PAD.left + PW + stripGap;
+            const rightW = W - rightBaseX - 6;
+
+            // Top marginal (X / θ₁)
+            const nX = Math.max(1, marginals.binsX.length);
+            const sumX = marginals.binsX.reduce((a, v) => a + v, 0);
+            const binWX = spanX / nX;
+            const densX = marginals.binsX.map((c) => (sumX > 0 ? c / (sumX * binWX) : 0));
+            const maxBarX = Math.max(0, ...densX);
+            const refX = marginals.refGaussianX;
+            const refPeakX =
+              refX && Number.isFinite(refX[1]) && refX[1] > 1e-6
+                ? 1 / (refX[1] * Math.sqrt(2 * Math.PI))
+                : 0;
+            const scaleX = Math.max(maxBarX, refPeakX, 1e-9);
+            const barPxW = PW / nX;
+
+            let refPathX = '';
+            if (refX && refPeakX > 0) {
+              const pts: string[] = [];
+              for (let i = 0; i <= 60; i += 1) {
+                const xv = bx[0] + (spanX * i) / 60;
+                const z = (xv - refX[0]) / refX[1];
+                const pdf = Math.exp(-0.5 * z * z) * refPeakX;
+                const px = toX(xv);
+                const py = topBaseY - Math.min(1, pdf / scaleX) * topH * 0.94;
+                pts.push(`${px.toFixed(1)},${py.toFixed(1)}`);
+              }
+              refPathX = `M ${pts.join(' L ')}`;
+            }
+
+            // Right marginal (Y / θ₂)
+            const nY = Math.max(1, marginals.binsY.length);
+            const sumY = marginals.binsY.reduce((a, v) => a + v, 0);
+            const binWY = spanY / nY;
+            const densY = marginals.binsY.map((c) => (sumY > 0 ? c / (sumY * binWY) : 0));
+            const maxBarY = Math.max(0, ...densY);
+            const refY = marginals.refGaussianY;
+            const refPeakY =
+              refY && Number.isFinite(refY[1]) && refY[1] > 1e-6
+                ? 1 / (refY[1] * Math.sqrt(2 * Math.PI))
+                : 0;
+            const scaleY = Math.max(maxBarY, refPeakY, 1e-9);
+            const barPxH = PH / nY;
+
+            let refPathY = '';
+            if (refY && refPeakY > 0) {
+              const pts: string[] = [];
+              for (let i = 0; i <= 60; i += 1) {
+                const yv = by[0] + (spanY * i) / 60;
+                const z = (yv - refY[0]) / refY[1];
+                const pdf = Math.exp(-0.5 * z * z) * refPeakY;
+                const px = rightBaseX + Math.min(1, pdf / scaleY) * rightW * 0.94;
+                const py = toY(yv);
+                pts.push(`${px.toFixed(1)},${py.toFixed(1)}`);
+              }
+              refPathY = `M ${pts.join(' L ')}`;
+            }
+
+            return (
+              <g>
+                {/* Top marginal background & baseline */}
+                <rect
+                  x={PAD.left}
+                  y={6}
+                  width={PW}
+                  height={topH}
+                  fill="#f8fafc"
+                  fillOpacity={0.7}
+                  stroke="#e2e8f0"
+                  strokeWidth={0.75}
+                />
+                {densX.map((d, i) => {
+                  const bh = (d / scaleX) * topH * 0.94;
+                  if (bh <= 0.3) return null;
+                  return (
+                    <rect
+                      key={`mx-${i}`}
+                      x={PAD.left + i * barPxW + 0.4}
+                      y={topBaseY - bh}
+                      width={Math.max(1, barPxW - 0.8)}
+                      height={bh}
+                      fill={barColor}
+                      fillOpacity={0.48}
+                      stroke={barColor}
+                      strokeOpacity={0.65}
+                      strokeWidth={0.5}
+                    />
+                  );
+                })}
+                {refPathX ? (
+                  <path
+                    d={refPathX}
+                    fill="none"
+                    stroke={refColor}
+                    strokeWidth={1.35}
+                    strokeDasharray="3 2.5"
+                    strokeOpacity={0.85}
+                  />
+                ) : null}
+                <line
+                  x1={PAD.left}
+                  y1={topBaseY}
+                  x2={PAD.left + PW}
+                  y2={topBaseY}
+                  stroke="#94a3b8"
+                  strokeWidth={0.8}
+                />
+
+                {/* Right marginal background & baseline */}
+                <rect
+                  x={rightBaseX}
+                  y={PAD.top}
+                  width={rightW}
+                  height={PH}
+                  fill="#f8fafc"
+                  fillOpacity={0.7}
+                  stroke="#e2e8f0"
+                  strokeWidth={0.75}
+                />
+                {densY.map((d, i) => {
+                  const bw = (d / scaleY) * rightW * 0.94;
+                  if (bw <= 0.3) return null;
+                  const yTop = PAD.top + PH - (i + 1) * barPxH + 0.4;
+                  return (
+                    <rect
+                      key={`my-${i}`}
+                      x={rightBaseX}
+                      y={yTop}
+                      width={bw}
+                      height={Math.max(1, barPxH - 0.8)}
+                      fill={barColor}
+                      fillOpacity={0.48}
+                      stroke={barColor}
+                      strokeOpacity={0.65}
+                      strokeWidth={0.5}
+                    />
+                  );
+                })}
+                {refPathY ? (
+                  <path
+                    d={refPathY}
+                    fill="none"
+                    stroke={refColor}
+                    strokeWidth={1.35}
+                    strokeDasharray="3 2.5"
+                    strokeOpacity={0.85}
+                  />
+                ) : null}
+                <line
+                  x1={rightBaseX}
+                  y1={PAD.top}
+                  x2={rightBaseX}
+                  y2={PAD.top + PH}
+                  stroke="#94a3b8"
+                  strokeWidth={0.8}
+                />
+              </g>
+            );
+          })() : null}
           {xTicks.map((val, i) => {
             const x = toX(val);
             return (

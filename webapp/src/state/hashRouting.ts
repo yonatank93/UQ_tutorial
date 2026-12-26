@@ -32,6 +32,10 @@ export const MODULE_ROUTES: Readonly<Record<ActiveModuleId, ModuleRouteConfig>> 
       'prediction-profile',
       'bootstrap-ensembles',
       'bootstrap-stress-testing',
+      'mcmc-mh',
+      'mcmc-ensemble',
+      'mcmc-hmc',
+      'mcmc-tempering',
     ],
   },
   'module-3': {

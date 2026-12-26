@@ -4,6 +4,12 @@ import { App } from './App';
 import { AppNav } from './components/layout/AppNav';
 import { SubpageDeck } from './components/layout/SubpageDeck';
 import type { SubpageDefinition } from './components/layout/SubpageDeck';
+import { getDefaultParameterBounds, reparameterizeModel } from './math';
+import { rationalModel, twoExponentialModel } from './models/catalog';
+import { SubpageMcmcEnsemble } from './modules/parametric/SubpageMcmcEnsemble';
+import { SubpageMcmcHmc } from './modules/parametric/SubpageMcmcHmc';
+import { SubpageMcmcMh } from './modules/parametric/SubpageMcmcMh';
+import { SubpageMcmcTempering } from './modules/parametric/SubpageMcmcTempering';
 import { ACTIVE_MODULES } from './modules/registry';
 import { formatLocationHash, parseLocationHash } from './state/hashRouting';
 import { useLabStore } from './state/useLabStore';
@@ -57,6 +63,7 @@ describe('Uncertainty Quantification Lab SSR & routing', () => {
     expect(navHtml).toContain('Part 1 · Local Analytical UQ');
     expect(navHtml).toContain('Part 2 · Profile Likelihood');
     expect(navHtml).toContain('Part 3 · Bootstrapping &amp; Resampling');
+    expect(navHtml).toContain('Part 4 · Bayesian Sampling');
     expect(navHtml).toContain('1A');
     expect(navHtml).toContain('1B');
     expect(navHtml).toContain('1C');
@@ -64,6 +71,10 @@ describe('Uncertainty Quantification Lab SSR & routing', () => {
     expect(navHtml).toContain('2B');
     expect(navHtml).toContain('3A');
     expect(navHtml).toContain('3B');
+    expect(navHtml).toContain('4A');
+    expect(navHtml).toContain('4B');
+    expect(navHtml).toContain('4C');
+    expect(navHtml).toContain('4D');
 
     const manySubpages: SubpageDefinition<number>[] = Array.from({ length: 10 }, (_, i) => ({
       index: i,
@@ -92,11 +103,57 @@ describe('Uncertainty Quantification Lab SSR & routing', () => {
     expect(parseLocationHash('#parametric/prediction-profile')).toEqual({ tab: 'module-2', subpage: 5 });
     expect(parseLocationHash('#parametric/bootstrap-ensembles')).toEqual({ tab: 'module-2', subpage: 6 });
     expect(parseLocationHash('#parametric/bootstrap-stress-testing')).toEqual({ tab: 'module-2', subpage: 7 });
+    expect(parseLocationHash('#parametric/mcmc-mh')).toEqual({ tab: 'module-2', subpage: 8 });
+    expect(parseLocationHash('#parametric/mcmc-ensemble')).toEqual({ tab: 'module-2', subpage: 9 });
+    expect(parseLocationHash('#parametric/mcmc-hmc')).toEqual({ tab: 'module-2', subpage: 10 });
+    expect(parseLocationHash('#parametric/mcmc-tempering')).toEqual({ tab: 'module-2', subpage: 11 });
     for (const mod of ACTIVE_MODULES) {
       for (const sec of mod.subpages) {
         const hash = formatLocationHash(mod.id, sec.index);
         expect(parseLocationHash(hash)).toEqual({ tab: mod.id, subpage: sec.index });
       }
     }
+  });
+
+  it('renders Part 4 Bayesian Sampling subpages (4A–4D) directly via SSR without NaN SVG paths', () => {
+    const noop = () => {};
+    const makeProps = (base: typeof rationalModel) => {
+      const mdl = reparameterizeModel(base, 'raw');
+      return {
+        baseModel: base,
+        model: mdl,
+        paramMode: 'raw' as const,
+        bounds: getDefaultParameterBounds(mdl),
+        sigmaScale: 1.0,
+        confidence: 0.95,
+        onSelectModel: noop,
+        onSetParameterization: noop,
+        onSetParameterBound: noop,
+        onResetParameterBounds: noop,
+        onSetSigmaScale: noop,
+        onSetConfidence: noop,
+        onResetAll: noop,
+      };
+    };
+
+    const mhHtml = renderToStaticMarkup(<SubpageMcmcMh {...makeProps(rationalModel)} />);
+    expect(mhHtml).toContain('4A · Metropolis');
+    expect(mhHtml).toContain('▶ Animate');
+    expect(mhHtml).not.toContain('NaN');
+
+    const ensHtml = renderToStaticMarkup(<SubpageMcmcEnsemble {...makeProps(rationalModel)} />);
+    expect(ensHtml).toContain('4B · Affine-Invariant');
+    expect(ensHtml).toContain('▶ Animate');
+    expect(ensHtml).not.toContain('NaN');
+
+    const hmcHtml = renderToStaticMarkup(<SubpageMcmcHmc {...makeProps(rationalModel)} />);
+    expect(hmcHtml).toContain('4C · Hamiltonian Monte Carlo');
+    expect(hmcHtml).toContain('▶ Animate');
+    expect(hmcHtml).not.toContain('NaN');
+
+    const ptHtml = renderToStaticMarkup(<SubpageMcmcTempering {...makeProps(twoExponentialModel)} />);
+    expect(ptHtml).toContain('4D · Parallel Tempering');
+    expect(ptHtml).toContain('▶ Animate');
+    expect(ptHtml).not.toContain('NaN');
   });
 });

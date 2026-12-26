@@ -17,6 +17,10 @@ import { SubpageBootstrapStress } from './SubpageBootstrapStress';
 import { SubpageDeltaMethod } from './SubpageDeltaMethod';
 import { SubpageFimCurvature } from './SubpageFimCurvature';
 import { SubpageLaplaceApprox } from './SubpageLaplaceApprox';
+import { SubpageMcmcEnsemble } from './SubpageMcmcEnsemble';
+import { SubpageMcmcHmc } from './SubpageMcmcHmc';
+import { SubpageMcmcMh } from './SubpageMcmcMh';
+import { SubpageMcmcTempering } from './SubpageMcmcTempering';
 import { SubpageParamProfile } from './SubpageParamProfile';
 import { SubpagePredProfile } from './SubpagePredProfile';
 
@@ -81,6 +85,34 @@ export const MODULE_TWO_SUBPAGES: readonly SubpageDefinition<number>[] = [
     label: '3B · Stress-Testing Assumptions',
     badge: '3B',
     part: 'Part 3 · Bootstrapping & Resampling',
+  },
+  {
+    index: 8,
+    id: 'm2-mcmc-mh',
+    label: '4A · Metropolis–Hastings & Diagnostics',
+    badge: '4A',
+    part: 'Part 4 · Bayesian Sampling',
+  },
+  {
+    index: 9,
+    id: 'm2-mcmc-ensemble',
+    label: '4B · Affine-Invariant Ensemble Sampling',
+    badge: '4B',
+    part: 'Part 4 · Bayesian Sampling',
+  },
+  {
+    index: 10,
+    id: 'm2-mcmc-hmc',
+    label: '4C · Hamiltonian Monte Carlo (HMC)',
+    badge: '4C',
+    part: 'Part 4 · Bayesian Sampling',
+  },
+  {
+    index: 11,
+    id: 'm2-mcmc-tempering',
+    label: '4D · Parallel Tempering & Inadequacy (T*)',
+    badge: '4D',
+    part: 'Part 4 · Bayesian Sampling',
   },
 ];
 
@@ -282,13 +314,55 @@ export function ModuleParametric() {
                 </span>
               </li>
               <li>
-                <strong>Part 4 · Bayesian Sampling</strong>{' '}
-                <span className="part-roadmap-pill">Coming Next</span>
+                <strong>Part 4 · Bayesian Sampling:</strong>{' '}
+                <a
+                  href="#parametric/mcmc-mh"
+                  className="representation-link"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setModuleSubpage('module-2', 8);
+                  }}
+                >
+                  4A · Metropolis–Hastings
+                </a>
+                ,{' '}
+                <a
+                  href="#parametric/mcmc-ensemble"
+                  className="representation-link"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setModuleSubpage('module-2', 9);
+                  }}
+                >
+                  4B · Affine-Invariant Ensemble
+                </a>
+                ,{' '}
+                <a
+                  href="#parametric/mcmc-hmc"
+                  className="representation-link"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setModuleSubpage('module-2', 10);
+                  }}
+                >
+                  4C · Hamiltonian Monte Carlo
+                </a>
+                , and{' '}
+                <a
+                  href="#parametric/mcmc-tempering"
+                  className="representation-link"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setModuleSubpage('module-2', 11);
+                  }}
+                >
+                  4D · Parallel Tempering &amp; Inadequacy (T*)
+                </a>
                 <span className="representation-desc">
                   {' '}
-                  — sample full non-Gaussian posteriors with Metropolis–Hastings, Affine-Invariant
-                  Ensemble (<code style={{ fontSize: '0.88em' }}>emcee</code>), Hamiltonian Monte
-                  Carlo (HMC), and Parallel Tempering for inadequacy.
+                  — sample exact non-Gaussian posteriors with animated proposals, stretch rays,
+                  symplectic leapfrog arcs, and replica-exchange tempering across twin modes and
+                  misspecified models.
                 </span>
               </li>
               <li>
@@ -339,8 +413,16 @@ export function ModuleParametric() {
         <SubpagePredProfile {...sharedProps} />
       ) : activeSubpage === 6 ? (
         <SubpageBootstrapEnsembles {...sharedProps} />
-      ) : (
+      ) : activeSubpage === 7 ? (
         <SubpageBootstrapStress {...sharedProps} />
+      ) : activeSubpage === 8 ? (
+        <SubpageMcmcMh {...sharedProps} />
+      ) : activeSubpage === 9 ? (
+        <SubpageMcmcEnsemble {...sharedProps} />
+      ) : activeSubpage === 10 ? (
+        <SubpageMcmcHmc {...sharedProps} />
+      ) : (
+        <SubpageMcmcTempering {...sharedProps} />
       )}
     </SubpageDeck>
   );

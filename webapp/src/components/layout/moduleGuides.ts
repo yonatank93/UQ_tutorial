@@ -212,6 +212,65 @@ export const MODULE_GUIDES: Readonly<Record<ActiveModuleId, readonly SubpageGuid
         { lead: 'Pick 5. Correlated:', text: 'Watch Parametric, Residual, AND Pairs all turn overconfident when serial correlation breaks the i.i.d. independence assumption!' },
       ],
     },
+    {
+      badge: 'Module 2 · Part 4A',
+      title: 'Metropolis–Hastings (Random-Walk MCMC) & Diagnostics',
+      summary: 'Animate isotropic Gaussian proposals and Metropolis accept/reject decisions over the exact posterior potential U(θ), and diagnose convergence via MSER burn-in, ACF/ESS, and R̂ᵖ.',
+      howToUse: [
+        { lead: 'Animate MH steps:', text: 'Click ▶ Animate (or Next → to animate 1 step, +250 Steps for instant draws, ↺ Reset to clear) and adjust Speed (0.5×–15×) to watch marginal histograms converge against dashed pink 1C Laplace Gaussians.' },
+        { lead: 'Switch Trace vs. ACF:', text: 'Use the top-right diagnostic toggle to inspect multi-walker traces with MSER burn-in alongside autocorrelation decay c(τ).' },
+        { lead: 'Test step presets:', text: 'Click Small / Tuned / Large in the sidebar to experience the isotropic step-size dilemma.' },
+      ],
+      thingsToTry: [
+        { lead: 'Click Small vs. Large:', text: 'Small steps give high acceptance but huge τ_int; Large steps slam into stiff canyon walls and stall.' },
+        { lead: 'Compare with 1C Laplace:', text: 'Raise Noise σ× on Rational to watch the teal MH cloud curve along the banana valley far beyond the dashed pink Laplace ellipse.' },
+        { lead: 'Verify convergence gates:', text: 'Check MSER burn-in, Min ESS, and R̂ᵖ < 1.1 before trusting the posterior prediction band.' },
+      ],
+    },
+    {
+      badge: 'Module 2 · Part 4B',
+      title: 'Affine-Invariant Ensemble Sampling',
+      summary: 'Animate Goodman–Weare (2010) stretch moves along partner-walker rays and benchmark autocorrelation & ESS head-to-head against isotropic Random-Walk MH.',
+      howToUse: [
+        { lead: 'Animate stretch moves:', text: 'Click ▶ Animate, Next → (1 animated move), +250 Steps, or ↺ Reset to watch stretch moves, marginal histograms, and comparative traces grow in lockstep against MH.' },
+        { lead: 'Compare ACF & Trace:', text: 'Inspect Ensemble (solid teal) vs. isotropic MH (dashed amber) on the exact same posterior and step budget.' },
+        { lead: 'Tune stretch scale a:', text: 'Adjust a around the default 2.0 and vary walker count K.' },
+      ],
+      thingsToTry: [
+        { lead: 'Watch rays align with canyons:', text: 'Notice how partner-walker rays automatically aim straight down Rational’s diagonal valley with zero gradient information.' },
+        { lead: 'Compare traces:', text: 'On the Trace vs. MH tab, contrast the ensemble sampler’s rapid fuzzy mixing (“hairy caterpillar”) against MH’s sluggish drift.' },
+        { lead: 'Try Two-Exponential:', text: 'Note how stretch moves still struggle to cross empty barriers between separated modes—setting up 4D Parallel Tempering.' },
+      ],
+    },
+    {
+      badge: 'Module 2 · Part 4C',
+      title: 'Hamiltonian Monte Carlo (HMC)',
+      summary: 'Watch symplectic leapfrog trajectories glide smoothly along curved valleys using gradients −∇U(θ), while monitoring Hamiltonian energy conservation H = U + K.',
+      howToUse: [
+        { lead: 'Animate leapfrog flight:', text: 'Click ▶ Animate, Next → (1 animated leapfrog roll), +250 Steps, or ↺ Reset to watch fading ghost arcs, marginal histograms, and live trace/ACF converge.' },
+        { lead: 'Test HMC presets:', text: 'Click Tuned, Big ε, and U-Turn in the sidebar to see energy blow-up vs. trajectory U-turns.' },
+        { lead: 'Flip Raw ↔ Log:', text: 'Switch parameterization to see how Log coordinates eliminate hard positivity wall rejections.' },
+      ],
+      thingsToTry: [
+        { lead: 'Click Big ε:', text: 'Watch total energy H = U + K jump violently instead of staying flat, causing ΔH rejections.' },
+        { lead: 'Click U-Turn (L=24):', text: 'Watch long trajectories loop back near their starting point—directly illustrating why NUTS stops before U-turning.' },
+        { lead: 'Check ACF vs. MH tab:', text: 'See HMC drop lag-1 autocorrelation close to zero compared against random-walk MH.' },
+      ],
+    },
+    {
+      badge: 'Module 2 · Part 4D',
+      title: 'Parallel Tempering & Model Inadequacy (T*)',
+      summary: 'Distinguish the two distinct uses of temperature T in p_T ∝ exp(−L/T)p(θ): algorithmic replica-exchange mixing across twin modes (exact T=1) vs. inadequacy temperature T* for misspecified models.',
+      howToUse: [
+        { lead: 'Twin Modes (Steps 1–2):', text: 'Load Two-Exponential and click ▶ Animate, Next →, +250 Steps, or ↺ Reset to watch Cold-Only marginals pile into one peak while Parallel Tempering builds symmetric twin peaks at exact T=1.' },
+        { lead: 'Inadequacy T* (Steps 3–4):', text: 'Switch to Inadequacy T* and click ▶ Sweep T, Set T = χ²/dof, or Set T = T* (Sethna) to compare T=1 vs. tempered bands on the same vertical scale.' },
+        { lead: 'Vary M under Inadequacy:', text: 'Raise M from 16 to 48 and watch Sethna’s T* = χ²/P grow with M to counteract the Large-M Trap.' },
+      ],
+      thingsToTry: [
+        { lead: 'Compare Cold-Only vs. PT:', text: 'On Two-Exponential, verify the untempered cold chain stays trapped ~100%/0% in one mode while PT achieves balanced twin-mode sampling at exact T=1.' },
+        { lead: 'Compare χ²/dof vs. Sethna T*:', text: 'Notice why χ²/dof still narrows as M grows while T* = χ²/P preserves coverage on misspecified data.' },
+      ],
+    },
   ],
   'module-3': [
     {
