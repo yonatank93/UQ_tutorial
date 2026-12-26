@@ -238,10 +238,10 @@ export function SubpageAleatoricEpistemic({
               </div>
               <p className="viz-card-desc">
                 Curve uncertainty <MathFormula tex="\sigma_{\mathrm{epi}}" /> (pink) drops as{' '}
-                <MathFormula tex="1/\sqrt{M}" />, while measurement scatter{' '}
-                <MathFormula tex="\sigma" /> (blue) stays flat—setting the floor for total error.
+                <MathFormula tex="1/\sqrt{M}" />, while noise <MathFormula tex="\sigma" /> (blue)
+                stays flat as the floor.
               </p>
-              <div className="viz-plot-host" style={{ minHeight: 110 }}>
+              <div className="viz-plot-host">
                 <VarianceScalingPlot scalingCurve={analysis.scalingCurve} currentM={nTrain} />
               </div>
               <div className="viz-legend">
@@ -267,7 +267,7 @@ export function SubpageAleatoricEpistemic({
             <figure className="viz-card">
               <div className="viz-card-head">
                 <span className="viz-caption">
-                  1. Epistemic — Where is the true noiseless curve <MathFormula tex="f(t;\boldsymbol{\theta}^*)" />?
+                  1. Epistemic — True Noiseless Curve <MathFormula tex="f(t;\boldsymbol{\theta}^*)" />
                 </span>
               </div>
               <p className="viz-card-desc">
@@ -346,14 +346,13 @@ export function SubpageAleatoricEpistemic({
             <figure className="viz-card">
               <div className="viz-card-head">
                 <span className="viz-caption">
-                  2. Epistemic + Aleatoric — Where will noisy <MathFormula tex="y_{\mathrm{new}}" /> land?
+                  2. Epistemic + Aleatoric — Noisy New Data <MathFormula tex="y_{\mathrm{new}}" />
                 </span>
               </div>
               <p className="viz-card-desc">
-                Individual measurements always carry fresh noise <MathFormula tex="\epsilon" />. The
-                blue 95% band (
-                <MathFormula tex="\hat{y}\pm 1.96\sqrt{\sigma_{\mathrm{epi}}^2+\sigma^2}" />)
-                bounds noisy <MathFormula tex="y_{\mathrm{new}}" /> and stays{' '}
+                Every new measurement carries fresh noise <MathFormula tex="\epsilon" />. The blue
+                95% band (<MathFormula tex="\hat{y}\pm 1.96\,\sigma_{\mathrm{pred}}" />) covers
+                noisy <MathFormula tex="y_{\mathrm{new}}" /> and stays{' '}
                 <MathFormula tex="\ge\pm 1.96\sigma" /> wide.
               </p>
               <div className="viz-plot-host">

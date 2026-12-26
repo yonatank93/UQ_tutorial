@@ -7,7 +7,7 @@ export interface FimWidthComparePlotProps {
 }
 
 const W = 480;
-const H = 224;
+const H = 220;
 const PAD = { left: 102, right: 56, top: 14, bottom: 32 };
 const PW = W - PAD.left - PAD.right;
 const PH = H - PAD.top - PAD.bottom;

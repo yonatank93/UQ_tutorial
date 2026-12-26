@@ -114,8 +114,13 @@ function buildDefaultBoundsMap(modelId: string): Record<ParameterizationMode, re
   return { raw: rawBounds, log: logBounds };
 }
 
-export function ModuleFoundations() {
-  const activeSubpage = useLabStore((s) => s.subpages['module-1']);
+export interface ModuleFoundationsProps {
+  readonly forcedSubpage?: number;
+}
+
+export function ModuleFoundations({ forcedSubpage }: ModuleFoundationsProps = {}) {
+  const storeSubpage = useLabStore((s) => s.subpages['module-1']);
+  const activeSubpage = forcedSubpage ?? storeSubpage;
   const setModuleSubpage = useLabStore((s) => s.setModuleSubpage);
 
   // Section 1 state (Model, Raw/Log, Editable Bounds, Stage, Display Mode, Prediction t_pred)
@@ -671,9 +676,16 @@ export function ModuleFoundations() {
                       <MathFormula tex="\mathbf{t}_{\mathrm{pred}}" />
                     </span>
                   </div>
-                  <div className="viz-plot-host" style={{ minHeight: 135 }}>
+                  <p className="viz-card-desc">
+                    Observed data at <MathFormula tex="\mathbf{t}_{\mathrm{data}}" /> (orange)
+                    constrain <MathFormula tex="\hat{\boldsymbol{\theta}}" /> and map{' '}
+                    <MathFormula tex="1\sigma" /> uncertainty onto{' '}
+                    <MathFormula tex="\mathbf{t}_{\mathrm{pred}}" /> (indigo).
+                  </p>
+                  <div className="viz-plot-host">
                     <PredictionBandPlot
                       xDomain={ioDomain}
+                      height={260}
                       bands={
                         showContours && showPreds && oneSigmaRing
                           ? [
@@ -782,11 +794,11 @@ export function ModuleFoundations() {
                     </span>
                     <span className="viz-legend-item">
                       <span className="swatch-dot" style={{ background: '#c2410c' }} />
-                      Data <MathFormula tex="\tilde{\mathbf{y}}" />
+                      <MathFormula tex="\tilde{\mathbf{y}}" />
                     </span>
                     <span className="viz-legend-item">
                       <span className="swatch-dot" style={{ background: '#be185d' }} />
-                      Unit <MathFormula tex="1\sigma" /> &amp; samples
+                      <MathFormula tex="1\sigma" /> &amp; samples
                     </span>
                     {showPoints && showProjectedSamples ? (
                       <span className="viz-legend-item">

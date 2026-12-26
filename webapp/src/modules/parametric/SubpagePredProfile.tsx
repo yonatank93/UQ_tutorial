@@ -4,7 +4,7 @@ import { LegendSwatch } from '../../components/common/LegendSwatch';
 import { MathFormula } from '../../components/common/MathFormula';
 import { ModelSelectorSidebar } from '../../components/common/ModelSelector';
 import { CostLandscapePlot } from '../../components/views/CostLandscapePlot';
-import type { PolylineLayer } from '../../components/views/CostLandscapePlot';
+import type { MarginalCurvesConfig, PolylineLayer } from '../../components/views/CostLandscapePlot';
 import { LineChartPlot } from '../../components/views/LineChartPlot';
 import { PredictionBandPlot } from '../../components/views/PredictionBandPlot';
 import {
@@ -12,12 +12,14 @@ import {
   chainContourSegments,
   computeDeltaMethodBand,
   computeFimAnalysis,
+  computeParameterProfile,
   computePredictionProfile,
   extractContours,
   findBestFit,
   sampleCostGrid,
   samplePredictionGrid,
 } from '../../math';
+import { buildGaussianMarginal, buildProfileMarginal } from './marginalUtils';
 import type { ParametricSharedProps } from './SubpageFimCurvature';
 
 type PredProfileStep = 1 | 2 | 3 | 4;
@@ -142,6 +144,28 @@ export function SubpagePredProfile({
     const grid = sampleCostGrid(model, bounds, obsT, obsData, sigma, 60);
     const contours = extractContours(grid, buildDefaultContourLevels(grid, 7));
     const fim = computeFimAnalysis(model, opt.theta, obsT, sigma);
+    const paramProf0 = computeParameterProfile(
+      model,
+      0,
+      opt.theta,
+      obsT,
+      obsData,
+      sigma,
+      bounds,
+      confidence,
+      45,
+    );
+    const paramProf1 = computeParameterProfile(
+      model,
+      1,
+      opt.theta,
+      obsT,
+      obsData,
+      sigma,
+      bounds,
+      confidence,
+      45,
+    );
     const predProfile = computePredictionProfile(
       model,
       clampedTStar,
@@ -202,6 +226,8 @@ export function SubpagePredProfile({
       grid,
       contours,
       fim,
+      paramProf0,
+      paramProf1,
       predProfile,
       predGrid,
       deltaBand,
@@ -347,12 +373,60 @@ export function SubpagePredProfile({
   const p0Sym = model.parameters[0]?.symbol ?? 'θ₁';
   const p1Sym = model.parameters[1]?.symbol ?? 'θ₂';
 
+  const marginalCurves = useMemo<MarginalCurvesConfig>(
+    () => ({
+      curvesX: [
+        {
+          id: 'profile',
+          points: buildProfileMarginal(baseData.paramProf0),
+          color: '#0f766e',
+          width: 1.75,
+          fillOpacity: 0.12,
+        },
+        {
+          id: 'fim',
+          points: buildGaussianMarginal(
+            baseData.opt.theta[0],
+            baseData.fim.marginalStd[0],
+            bounds[0],
+          ),
+          color: '#db2777',
+          width: 1.5,
+          dashArray: '5 3',
+        },
+      ],
+      curvesY: [
+        {
+          id: 'profile',
+          points: buildProfileMarginal(baseData.paramProf1),
+          color: '#0f766e',
+          width: 1.75,
+          fillOpacity: 0.12,
+        },
+        {
+          id: 'fim',
+          points: buildGaussianMarginal(
+            baseData.opt.theta[1],
+            baseData.fim.marginalStd[1],
+            bounds[1],
+          ),
+          color: '#db2777',
+          width: 1.5,
+          dashArray: '5 3',
+        },
+      ],
+      title: 'Rel. Profile',
+      subtitle: 'exp(−ΔL)',
+    }),
+    [baseData.paramProf0, baseData.paramProf1, baseData.opt.theta, baseData.fim.marginalStd, bounds],
+  );
+
   return (
     <section className="subpage-frame">
       <div className="interactive-shell">
         <div className="interactive-main">
           {/* Top row: Guided Derivation + Metrics (left) & Input-Output CI Comparison (right) */}
-          <div className="m1-top-row">
+          <div className="m1-top-row is-m2">
             <div className="m1-narrative-card">
               <h2>2B · Prediction Profile Likelihood</h2>
 
@@ -451,10 +525,11 @@ export function SubpagePredProfile({
                 the symmetric pink Delta band; the indigo dot tracks candidate{' '}
                 <MathFormula tex="q" />.
               </p>
-              <div className="viz-plot-host" style={{ minHeight: 110 }}>
+              <div className="viz-plot-host">
                 <PredictionBandPlot
                   xDomain={model.inputDomain}
                   yDomain={baseData.ioYDomain}
+                  height={220}
                   bands={[
                     {
                       t: baseData.deltaBand.tEval,
@@ -506,7 +581,7 @@ export function SubpagePredProfile({
           </div>
 
           {/* Bottom row: Parameter Space Iso-Prediction Contour (left) & 1-D PPL Curve (right) */}
-          <div className="ws-grid-2 m1-bottom-row">
+          <div className="ws-grid-2 m1-bottom-row is-tall">
             <figure className="viz-card">
               <div className="viz-card-head">
                 <span className="viz-caption">
@@ -515,9 +590,10 @@ export function SubpagePredProfile({
                 </span>
               </div>
               <p className="viz-card-desc">
-                Solid indigo shows all <MathFormula tex="\boldsymbol{\theta}" /> predicting{' '}
-                <MathFormula tex="q" />; the indigo dot marks the lowest-loss point on that curve,
-                tracing the teal path as <MathFormula tex="q" /> sweeps.
+                Solid indigo shows <MathFormula tex="f(t^*;\boldsymbol{\theta}) = q" />; top &amp;
+                right strips show parameter relative profiles{' '}
+                <MathFormula tex={String.raw`e^{-\Delta L_{\mathrm{PL}}}`} /> alongside the teal
+                optimal path.
               </p>
               <div className="viz-plot-host">
                 <CostLandscapePlot
@@ -529,6 +605,7 @@ export function SubpagePredProfile({
                   optimum={baseData.opt.theta}
                   showFold={Boolean(model.exchangeSymmetric)}
                   polylines={paramPolylines}
+                  marginalCurves={marginalCurves}
                   highlightPoint={Number.isFinite(qDeltaL) ? qOptTheta : null}
                 />
               </div>
@@ -543,7 +620,11 @@ export function SubpagePredProfile({
                 </span>
                 <span className="viz-legend-item">
                   <LegendSwatch kind="solid" color="#0f766e" />
-                  Optimal path
+                  Profile path
+                </span>
+                <span className="viz-legend-item">
+                  <LegendSwatch kind="dashed" color="#db2777" />
+                  1A FIM
                 </span>
               </div>
             </figure>
@@ -556,11 +637,12 @@ export function SubpagePredProfile({
                 </span>
               </div>
               <p className="viz-card-desc">
-                Exact teal profile respects nonlinear walls and skewness; crossings with the dashed
-                amber Wilks line give the exact {Math.round(confidence * 100)}% prediction CI.
+                Exact teal profile captures nonlinear walls &amp; skewness; crossings with the amber
+                Wilks line give the {Math.round(confidence * 100)}% prediction CI.
               </p>
               <div className="viz-plot-host">
                 <LineChartPlot
+                  height={374}
                   xDomain={qGridDomain}
                   yDomain={[0, baseData.yMax]}
                   xLabel={`Prediction q = f(t* = ${clampedTStar.toFixed(2)}; θ)`}

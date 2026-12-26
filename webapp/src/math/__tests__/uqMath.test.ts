@@ -14,6 +14,7 @@ import {
   computePropagationPipeline,
   computeSloppyShiftShare,
   computeSourcesAnalysis,
+  createBootstrapStream,
   createMcmcStream,
   createParallelTemperingStream,
   estimateInadequacyTemperature,
@@ -629,5 +630,52 @@ describe('UQ Lab pure TS mathematical core', () => {
       seed: 61,
     });
     expect(heavy.maxAbsZ).toBeGreaterThan(2.5);
+  });
+
+  it('streams unconstrained bootstrap replicates cleanly with reset, batches, and exact histograms', () => {
+    const ds = makeBootstrapDataset(rationalModel, 'well-specified', 24, 1.0, 17);
+    const bounds = getDefaultParameterBounds(rationalModel);
+    const stream = createBootstrapStream({
+      model: rationalModel,
+      observationPoints: ds.tTrain,
+      data: ds.yTrain,
+      sigma: ds.sigmaTrain,
+      bounds,
+      kind: 'pairs',
+      tEval: ds.tGrid,
+      seed: 118,
+    });
+
+    expect(stream.count).toBe(0);
+    const empty = stream.snapshot(0.05);
+    expect(empty.count).toBe(0);
+    expect(empty.samples.length).toBe(0);
+    expect(empty.predCiLower.length).toBe(0);
+
+    stream.advance(1);
+    expect(stream.count).toBe(1);
+    const one = stream.snapshot(0.05);
+    expect(one.recentReplicates.length).toBe(1);
+    expect(one.recentReplicates[0]!.index).toBe(1);
+
+    stream.advance(50);
+    stream.advance(100);
+    expect(stream.count).toBe(151);
+    const big = stream.snapshot(0.05);
+    expect(big.count).toBe(151);
+    expect(big.recentReplicates.length).toBe(150);
+    expect(big.recentReplicates[big.recentReplicates.length - 1]!.index).toBe(151);
+    expect(big.binsX.reduce((a, b) => a + b, 0)).toBe(151);
+    expect(big.binsY.reduce((a, b) => a + b, 0)).toBe(151);
+    expect(big.predCiLower.length).toBe(ds.tGrid.length);
+    expect(big.paramStd[0]).toBeGreaterThan(0);
+
+    // Reset clears cleanly back to 0 and reproduces deterministic draws
+    const firstTheta = one.recentReplicates[0]!.theta;
+    stream.reset();
+    expect(stream.count).toBe(0);
+    expect(stream.snapshot(0.05).samples.length).toBe(0);
+    stream.advance(1);
+    expect(stream.snapshot(0.05).recentReplicates[0]!.theta[0]).toBeCloseTo(firstTheta[0], 10);
   });
 });

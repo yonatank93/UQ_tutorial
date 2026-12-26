@@ -1,10 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { LegendSwatch } from '../../components/common/LegendSwatch';
 import { MathFormula } from '../../components/common/MathFormula';
 import { ModelSelectorSidebar } from '../../components/common/ModelSelector';
 import { CostLandscapePlot } from '../../components/views/CostLandscapePlot';
-import type { PolylineLayer, ScatterLayer } from '../../components/views/CostLandscapePlot';
+import type {
+  DraggableMarkerConfig,
+  MarginalCurveSeries,
+  MarginalCurvesConfig,
+  PolylineLayer,
+  ScatterLayer,
+} from '../../components/views/CostLandscapePlot';
 import { PredictionBandPlot } from '../../components/views/PredictionBandPlot';
 import type { BandLayer, CurveLayer, IntervalMarker } from '../../components/views/PredictionBandPlot';
 import {
@@ -29,8 +35,18 @@ import {
   sampleCostGrid,
   wilksThreshold,
 } from '../../math';
-import type { Bounds } from '../../math';
 import { twoExponentialModel } from '../../models/catalog';
+import {
+  PriorControls,
+  buildPriorCircle,
+  clampPriorMean,
+  defaultPriorMeanForModel,
+} from './PriorControls';
+import {
+  buildGaussianMarginal,
+  buildProfileMarginal,
+  buildSampleKdeMarginal,
+} from './marginalUtils';
 import type { ParametricSharedProps } from './SubpageFimCurvature';
 
 type CompareStep = 1 | 2 | 3 | 4;
@@ -118,20 +134,6 @@ function fmtInterval(lo: number | null, hi: number | null): string {
   return `[${loStr}, ${hiStr}]`;
 }
 
-function defaultPriorMean(
-  modelId: string,
-  paramMode: 'raw' | 'log',
-  bounds: readonly [Bounds, Bounds],
-): [number, number] {
-  const [bx, by] = bounds;
-  if (modelId === 'two-exponential') {
-    // Symmetric prior on the exchange diagonal θ₁ = θ₂ so both twin modes carry equal weight
-    return paramMode === 'log' ? [0, 0] : [0.5 * (bx[0] + bx[1]), 0.5 * (by[0] + by[1])];
-  }
-  // Slightly offset from default MLE on Linear/Rational so tightening σ₀ visibly pulls Bayesian methods
-  return [bx[0] + 0.62 * (bx[1] - bx[0]), by[0] + 0.62 * (by[1] - by[0])];
-}
-
 function intervalAtPoint(
   vals: readonly number[],
   confidence: number,
@@ -160,6 +162,12 @@ export function SubpageComparison({
   const [step, setStep] = useState<CompareStep>(1);
   const [seed, setSeed] = useState(29);
   const [priorStd, setPriorStd] = useState(2.5);
+  const [priorMu0, setPriorMu0] = useState(
+    () => defaultPriorMeanForModel(baseModel.id, paramMode, bounds)[0],
+  );
+  const [priorMu1, setPriorMu1] = useState(
+    () => defaultPriorMeanForModel(baseModel.id, paramMode, bounds)[1],
+  );
   const [mcmcMode, setMcmcMode] = useState<McmcMode>('hmc');
   const [tStarFrac, setTStarFrac] = useState(0.76);
   const [visible, setVisible] = useState<Readonly<Record<MethodId, boolean>>>({
@@ -169,6 +177,15 @@ export function SubpageComparison({
     bootstrap: true,
     mcmc: true,
   });
+
+  useEffect(() => {
+    const [d0, d1] = defaultPriorMeanForModel(baseModel.id, paramMode, bounds);
+    setPriorMu0(d0);
+    setPriorMu1(d1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baseModel.id, paramMode]);
+
+  const [clampedMu0, clampedMu1] = clampPriorMean([priorMu0, priorMu1], bounds);
 
   const p0Sym = model.parameters[0]?.symbol ?? 'θ₁';
   const p1Sym = model.parameters[1]?.symbol ?? 'θ₂';
@@ -181,8 +198,8 @@ export function SubpageComparison({
     setVisible((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  // Stage 1 memo: shared dataset & all 5 parametric UQ engines (independent of query t*)
-  const core = useMemo(() => {
+  // Stage 1A memo: frequentist dataset, MLE, cost grid, FIM/Delta, Profile, and Bootstrap (unaffected by prior!)
+  const freqCore = useMemo(() => {
     const nTrain = 16;
     const effSigmaScale =
       baseModel.id === 'two-exponential' ? 0.52 * sigmaScale : sigmaScale;
@@ -233,8 +250,86 @@ export function SubpageComparison({
       thetaHat[1] + z * fim.marginalStd[1],
     ];
 
+    // 2A: Exact Parameter Profiles along both axes
+    const prof0 = computeParameterProfile(
+      model,
+      0,
+      thetaHat,
+      obsT,
+      obsY,
+      sigma,
+      bounds,
+      confidence,
+      51,
+    );
+    const prof1 = computeParameterProfile(
+      model,
+      1,
+      thetaHat,
+      obsT,
+      obsY,
+      sigma,
+      bounds,
+      confidence,
+      51,
+    );
+
+    // 3A: Parametric Bootstrap Ensemble
+    const boot = runBootstrap(
+      model,
+      obsT,
+      obsY,
+      sigma,
+      bounds,
+      'parametric',
+      120,
+      tEval,
+      seed + 101,
+      1 - confidence,
+    );
+
+    const thin = (pts: readonly (readonly [number, number])[], maxN: number) => {
+      if (pts.length <= maxN) return pts;
+      const stride = pts.length / maxN;
+      return Array.from({ length: maxN }, (_, i) => pts[Math.floor(i * stride)]!);
+    };
+
+    const mleCurve = predict(model, thetaHat, tEval);
+
+    return {
+      ds,
+      obsT,
+      obsY,
+      sigma,
+      sigmaNom,
+      tEval,
+      opt,
+      thetaHat,
+      z,
+      dL1,
+      mleCurve,
+      costGrid,
+      bgContours,
+      exactProfileLoops,
+      fim,
+      fimEllipse,
+      deltaBand,
+      fimCi0,
+      fimCi1,
+      prof0,
+      prof1,
+      boot,
+      bootCloud: thin(boot.samples, 120),
+    };
+  }, [baseModel, model, bounds, sigmaScale, confidence, seed, domLo, domHi]);
+
+  // Stage 1B memo: Bayesian methods (Laplace + MCMC/PT + Prior 1σ circle) so dragging μ₀ stays instant!
+  const bayesCore = useMemo(() => {
+    const { obsT, obsY, sigma, sigmaNom, tEval, thetaHat, z, dL1 } = freqCore;
+    const priorMean: [number, number] = [clampedMu0, clampedMu1];
+    const priorCircle = buildPriorCircle(priorMean, priorStd, 84);
+
     // 1C: Laplace Approximation (local Gaussian posterior)
-    const priorMean = defaultPriorMean(baseModel.id, paramMode, bounds);
     const laplace = computeLaplaceApproximation(
       model,
       obsT,
@@ -270,44 +365,6 @@ export function SubpageComparison({
     const priorShift = Math.hypot(
       laplace.thetaMap[0] - thetaHat[0],
       laplace.thetaMap[1] - thetaHat[1],
-    );
-
-    // 2A: Exact Parameter Profiles along both axes
-    const prof0 = computeParameterProfile(
-      model,
-      0,
-      thetaHat,
-      obsT,
-      obsY,
-      sigma,
-      bounds,
-      confidence,
-      41,
-    );
-    const prof1 = computeParameterProfile(
-      model,
-      1,
-      thetaHat,
-      obsT,
-      obsY,
-      sigma,
-      bounds,
-      confidence,
-      41,
-    );
-
-    // 3A: Parametric Bootstrap Ensemble
-    const boot = runBootstrap(
-      model,
-      obsT,
-      obsY,
-      sigma,
-      bounds,
-      'parametric',
-      120,
-      tEval,
-      seed + 101,
-      1 - confidence,
     );
 
     // 4A-4D: Exact Bayesian Posterior Sampling (HMC or Parallel Tempering)
@@ -378,44 +435,21 @@ export function SubpageComparison({
     );
     const mcmcBand = computePosteriorPredictionBand(model, mcmcSamples, tEval, confidence, 140);
 
-    // Stride scatter clouds so SVG stays crisp and fast
     const thin = (pts: readonly (readonly [number, number])[], maxN: number) => {
       if (pts.length <= maxN) return pts;
       const stride = pts.length / maxN;
       return Array.from({ length: maxN }, (_, i) => pts[Math.floor(i * stride)]!);
     };
 
-    const mleCurve = predict(model, thetaHat, tEval);
-
     return {
-      ds,
-      obsT,
-      obsY,
-      sigma,
-      sigmaNom,
-      tEval,
-      opt,
-      thetaHat,
-      mleCurve,
-      costGrid,
-      bgContours,
-      exactProfileLoops,
-      fim,
-      fimEllipse,
-      deltaBand,
-      fimCi0,
-      fimCi1,
       priorMean,
+      priorCircle,
       laplace,
       laplaceEllipse,
       laplaceBand,
       laplaceCi0,
       laplaceCi1,
       priorShift,
-      prof0,
-      prof1,
-      boot,
-      bootCloud: thin(boot.samples, 120),
       mcmcSamples,
       mcmcCloud: thin(mcmcSamples, 260),
       mcmcCi0,
@@ -423,7 +457,159 @@ export function SubpageComparison({
       mcmcBand,
       mcmcModeUpper,
     };
-  }, [baseModel, model, paramMode, bounds, sigmaScale, confidence, priorStd, mcmcMode, seed, domLo, domHi]);
+  }, [freqCore, baseModel.id, model, paramMode, bounds, clampedMu0, clampedMu1, priorStd, mcmcMode, confidence, seed]);
+
+  const core = useMemo(() => ({ ...freqCore, ...bayesCore }), [freqCore, bayesCore]);
+
+  // Split marginal curve computation so dragging μ₀ only updates Bayesian marginals (Laplace & MCMC)
+  const freqMarginals = useMemo(
+    () => ({
+      fimX: buildGaussianMarginal(freqCore.thetaHat[0], freqCore.fim.marginalStd[0], bounds[0]),
+      fimY: buildGaussianMarginal(freqCore.thetaHat[1], freqCore.fim.marginalStd[1], bounds[1]),
+      profileX: buildProfileMarginal(freqCore.prof0),
+      profileY: buildProfileMarginal(freqCore.prof1),
+      bootX: buildSampleKdeMarginal(
+        freqCore.boot.samples.map((p) => p[0]),
+        bounds[0],
+      ),
+      bootY: buildSampleKdeMarginal(
+        freqCore.boot.samples.map((p) => p[1]),
+        bounds[1],
+      ),
+    }),
+    [freqCore, bounds],
+  );
+
+  const bayesMarginals = useMemo(
+    () => ({
+      laplaceX: buildGaussianMarginal(
+        bayesCore.laplace.thetaMap[0],
+        bayesCore.laplace.marginalStd[0],
+        bounds[0],
+      ),
+      laplaceY: buildGaussianMarginal(
+        bayesCore.laplace.thetaMap[1],
+        bayesCore.laplace.marginalStd[1],
+        bounds[1],
+      ),
+      mcmcX: buildSampleKdeMarginal(
+        bayesCore.mcmcSamples.map((p) => p[0]),
+        bounds[0],
+      ),
+      mcmcY: buildSampleKdeMarginal(
+        bayesCore.mcmcSamples.map((p) => p[1]),
+        bounds[1],
+      ),
+    }),
+    [bayesCore, bounds],
+  );
+
+  const marginalCurves = useMemo<MarginalCurvesConfig>(() => {
+    const curvesX: MarginalCurveSeries[] = [];
+    const curvesY: MarginalCurveSeries[] = [];
+    if (visible.mcmc) {
+      curvesX.push({
+        id: 'mcmc',
+        points: bayesMarginals.mcmcX,
+        color: METHOD_COLORS.mcmc,
+        width: 1.65,
+        fillOpacity: 0.14,
+      });
+      curvesY.push({
+        id: 'mcmc',
+        points: bayesMarginals.mcmcY,
+        color: METHOD_COLORS.mcmc,
+        width: 1.65,
+        fillOpacity: 0.14,
+      });
+    }
+    if (visible.bootstrap) {
+      curvesX.push({
+        id: 'bootstrap',
+        points: freqMarginals.bootX,
+        color: METHOD_COLORS.bootstrap,
+        width: 1.5,
+        fillOpacity: 0.08,
+      });
+      curvesY.push({
+        id: 'bootstrap',
+        points: freqMarginals.bootY,
+        color: METHOD_COLORS.bootstrap,
+        width: 1.5,
+        fillOpacity: 0.08,
+      });
+    }
+    if (visible.profile) {
+      curvesX.push({
+        id: 'profile',
+        points: freqMarginals.profileX,
+        color: METHOD_COLORS.profile,
+        width: 1.75,
+      });
+      curvesY.push({
+        id: 'profile',
+        points: freqMarginals.profileY,
+        color: METHOD_COLORS.profile,
+        width: 1.75,
+      });
+    }
+    if (visible.fim) {
+      curvesX.push({
+        id: 'fim',
+        points: freqMarginals.fimX,
+        color: METHOD_COLORS.fim,
+        width: 1.6,
+      });
+      curvesY.push({
+        id: 'fim',
+        points: freqMarginals.fimY,
+        color: METHOD_COLORS.fim,
+        width: 1.6,
+      });
+    }
+    if (visible.laplace) {
+      curvesX.push({
+        id: 'laplace',
+        points: bayesMarginals.laplaceX,
+        color: METHOD_COLORS.laplace,
+        width: 1.65,
+        dashArray: '5 3',
+      });
+      curvesY.push({
+        id: 'laplace',
+        points: bayesMarginals.laplaceY,
+        color: METHOD_COLORS.laplace,
+        width: 1.65,
+        dashArray: '5 3',
+      });
+    }
+    return {
+      curvesX,
+      curvesY,
+      title: 'Marginals',
+      subtitle: 'peak = 1',
+    };
+  }, [visible, freqMarginals, bayesMarginals]);
+
+  const handleDragPriorMean = useCallback((nextPt: readonly [number, number]) => {
+    setPriorMu0(Number(nextPt[0].toFixed(2)));
+    setPriorMu1(Number(nextPt[1].toFixed(2)));
+  }, []);
+
+  const draggablePriorMarker = useMemo<DraggableMarkerConfig | undefined>(
+    () =>
+      visible.laplace || visible.mcmc
+        ? {
+            pt: [clampedMu0, clampedMu1],
+            color: '#356ba3',
+            shape: 'triangle',
+            allowCanvasDrag: true,
+            ariaLabel: 'Drag to move Gaussian prior mean μ₀',
+            onChange: handleDragPriorMean,
+          }
+        : undefined,
+    [visible.laplace, visible.mcmc, clampedMu0, clampedMu1, handleDragPriorMean],
+  );
 
   // Stage 2 memo (fast): query-point t* exact PPL & point-wise intervals for all 5 methods
   const query = useMemo(() => {
@@ -509,6 +695,15 @@ export function SubpageComparison({
 
   // Parameter-space layers controlled by the 5 method overlay toggles
   const paramPolylines: PolylineLayer[] = [];
+  if (visible.laplace || visible.mcmc) {
+    paramPolylines.push({
+      points: core.priorCircle,
+      color: '#356ba3',
+      width: 1.45,
+      dashArray: '2 3',
+      opacity: 0.8,
+    });
+  }
   if (visible.profile) {
     for (const loop of core.exactProfileLoops) {
       paramPolylines.push({
@@ -555,27 +750,16 @@ export function SubpageComparison({
     });
   }
 
-  const paramSecondaryMarkers =
-    visible.laplace || visible.mcmc
-      ? [
-          {
-            pt: core.priorMean,
-            color: '#2563eb',
-            shape: 'triangle' as const,
-            opacity: 0.9,
-          },
-          ...(visible.laplace
-            ? [
-                {
-                  pt: core.laplace.thetaMap,
-                  color: METHOD_COLORS.laplace,
-                  shape: 'circle' as const,
-                  opacity: 0.92,
-                },
-              ]
-            : []),
-        ]
-      : [];
+  const paramSecondaryMarkers = visible.laplace
+    ? [
+        {
+          pt: core.laplace.thetaMap,
+          color: METHOD_COLORS.laplace,
+          shape: 'circle' as const,
+          opacity: 0.92,
+        },
+      ]
+    : [];
 
   // Input-output prediction bands & curves
   const ioBands: BandLayer[] = [];
@@ -801,7 +985,7 @@ export function SubpageComparison({
       <div className="interactive-shell">
         <div className="interactive-main">
           {/* Top Row: Guided Synthesis + Method Toggles (left) & Head-to-Head Scorecard (right) */}
-          <div className="m1-top-row is-mcmc">
+          <div className="m1-top-row is-m2">
             <div className="m1-narrative-card">
               <h2>5 · Head-to-Head Parametric UQ Comparison</h2>
 
@@ -990,15 +1174,16 @@ export function SubpageComparison({
             <figure className="viz-card">
               <div className="viz-card-head">
                 <span className="viz-caption">
-                  1. Parameter Space: {confPct}% Marginal Contours &amp; Clouds
+                  1. Loss Landscape <MathFormula tex="L(\boldsymbol{\theta})" /> &amp; 1-D Marginals
                 </span>
               </div>
               <p className="viz-card-desc">
-                Ellipses &amp; Profile drawn at{' '}
+                Contours sit on loss <MathFormula tex="L(\boldsymbol{\theta})" /> (
                 <MathFormula
-                  tex={String.raw`\Delta L = \tfrac{1}{2}\chi^2_{1,${confidence.toFixed(2)}} = ${wilksThreshold(confidence).toFixed(2)}`}
-                />{' '}
-                so tangent extents match 1-D marginal intervals alongside Bootstrap &amp; MCMC clouds.
+                  tex={String.raw`\Delta L = ${wilksThreshold(confidence).toFixed(2)}`}
+                />
+                ); margins overlay peak-normalized 1-D curves (Profile is{' '}
+                <MathFormula tex={String.raw`e^{-\Delta L_{\mathrm{PL}}}`} />, not a PDF).
               </p>
               <div className="viz-plot-host">
                 <CostLandscapePlot
@@ -1012,6 +1197,8 @@ export function SubpageComparison({
                   polylines={paramPolylines}
                   scatterLayers={paramScatters}
                   secondaryMarkers={paramSecondaryMarkers}
+                  marginalCurves={marginalCurves}
+                  draggableMarker={draggablePriorMarker}
                 />
               </div>
               <div className="viz-legend">
@@ -1029,19 +1216,20 @@ export function SubpageComparison({
                 </span>
                 <span className="viz-legend-item">
                   <span className="swatch-dot" style={{ background: METHOD_COLORS.bootstrap }} />
-                  Bootstrap
+                  Boot.
                 </span>
                 <span className="viz-legend-item">
                   <span className="swatch-dot" style={{ background: METHOD_COLORS.mcmc }} />
-                  {mcmcMode === 'pt' ? 'PT MCMC' : 'HMC'}
+                  {mcmcMode === 'pt' ? 'PT' : 'HMC'}
                 </span>
                 {visible.laplace || visible.mcmc ? (
                   <span className="viz-legend-item">
                     <span
                       className="swatch-triangle"
-                      style={{ borderBottomColor: '#2563eb' }}
+                      style={{ borderBottomColor: '#356ba3' }}
                     />
-                    Prior <MathFormula tex="\boldsymbol{\mu}_0" />
+                    <LegendSwatch kind="dotted" color="#356ba3" />
+                    Prior (<MathFormula tex="1\sigma" />)
                   </span>
                 ) : null}
               </div>
@@ -1055,13 +1243,13 @@ export function SubpageComparison({
                 </span>
               </div>
               <p className="viz-card-desc">
-                Click anywhere on the plot to move <MathFormula tex="t^*" /> and compare Delta,
-                Laplace, Bootstrap, and MCMC curve bands against the exact capped teal PPL interval.
+                Click anywhere to move <MathFormula tex="t^*" /> and compare Delta, Laplace,
+                Bootstrap, and MCMC bands against the capped teal PPL interval.
               </p>
               <div className="viz-plot-host">
                 <PredictionBandPlot
                   xDomain={baseModel.inputDomain}
-                  height={388}
+                  height={374}
                   bands={ioBands}
                   curves={ioCurves}
                   intervalMarkers={ioIntervalMarkers}
@@ -1132,6 +1320,9 @@ export function SubpageComparison({
               setStep(1);
               setSeed(29);
               setPriorStd(2.5);
+              const [d0, d1] = defaultPriorMeanForModel('rational', 'raw', bounds);
+              setPriorMu0(d0);
+              setPriorMu1(d1);
               setMcmcMode('hmc');
               setTStarFrac(0.76);
               setVisible({
@@ -1212,40 +1403,43 @@ export function SubpageComparison({
               </div>
             </div>
 
-            <label className="slider-row">
-              <span>
-                Prior <MathFormula tex="\sigma_0" />
-              </span>
-              <input
-                type="range"
-                min={0.3}
-                max={3.5}
-                step={0.05}
-                value={priorStd}
-                onChange={(e) => setPriorStd(Number(e.target.value))}
-              />
-              <span className="slider-val">{priorStd.toFixed(2)}</span>
-            </label>
+            <PriorControls
+              bounds={bounds}
+              priorStd={priorStd}
+              priorMu0={clampedMu0}
+              priorMu1={clampedMu1}
+              onSetPriorStd={setPriorStd}
+              onSetPriorMu0={setPriorMu0}
+              onSetPriorMu1={setPriorMu1}
+              onPinToBestFit={() => {
+                setPriorMu0(Number(core.thetaHat[0].toFixed(2)));
+                setPriorMu1(Number(core.thetaHat[1].toFixed(2)));
+              }}
+              minSigma={0.3}
+              maxSigma={3.5}
+            />
 
-            <div className="toggle-row">
-              <span>MCMC Engine</span>
-              <div className="chip-group">
-                <button
-                  type="button"
-                  className={mcmcMode === 'hmc' ? 'chip-btn is-accent' : 'chip-btn'}
-                  onClick={() => setMcmcMode('hmc')}
-                  title="Gradient-guided Hamiltonian Monte Carlo (unimodal)"
-                >
-                  HMC
-                </button>
-                <button
-                  type="button"
-                  className={mcmcMode === 'pt' ? 'chip-btn is-accent' : 'chip-btn'}
-                  onClick={() => setMcmcMode('pt')}
-                  title="4-rung Parallel Tempering (crosses multimodal barriers)"
-                >
-                  Parallel Temp.
-                </button>
+            <div className="sidebar-subdivider">
+              <div className="toggle-row">
+                <span>MCMC Engine</span>
+                <div className="chip-group">
+                  <button
+                    type="button"
+                    className={mcmcMode === 'hmc' ? 'chip-btn is-accent' : 'chip-btn'}
+                    onClick={() => setMcmcMode('hmc')}
+                    title="Gradient-guided Hamiltonian Monte Carlo (unimodal)"
+                  >
+                    HMC
+                  </button>
+                  <button
+                    type="button"
+                    className={mcmcMode === 'pt' ? 'chip-btn is-accent' : 'chip-btn'}
+                    onClick={() => setMcmcMode('pt')}
+                    title="4-rung Parallel Tempering (crosses multimodal barriers)"
+                  >
+                    Parallel Temp.
+                  </button>
+                </div>
               </div>
             </div>
           </div>

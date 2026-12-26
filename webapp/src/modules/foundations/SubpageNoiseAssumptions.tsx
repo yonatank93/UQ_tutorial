@@ -283,7 +283,7 @@ export function SubpageNoiseAssumptions({
                   </>
                 )}
               </p>
-              <div className="viz-plot-host" style={{ minHeight: 110 }}>
+              <div className="viz-plot-host">
                 <NoiseDiagnosticPlot analysis={analysis} noiseMode={noiseMode} xDomain={xDomain} />
               </div>
               <div className="viz-legend">

@@ -49,6 +49,27 @@ export interface MarginalHistogramConfig {
   readonly refColor?: string;
 }
 
+export interface MarginalCurveSeries {
+  readonly id?: string;
+  /** Pairs of [paramValue, normalizedHeight] with normalizedHeight in [0, 1] */
+  readonly points: readonly (readonly [number, number])[];
+  readonly color: string;
+  readonly width?: number;
+  readonly dashed?: boolean;
+  readonly dashArray?: string;
+  readonly opacity?: number;
+  /** Optional translucent fill under the curve (0 = stroke only) */
+  readonly fillOpacity?: number;
+}
+
+export interface MarginalCurvesConfig {
+  readonly curvesX: readonly MarginalCurveSeries[];
+  readonly curvesY: readonly MarginalCurveSeries[];
+  /** Optional corner label lines in the top-right box between both strips */
+  readonly title?: string;
+  readonly subtitle?: string;
+}
+
 export interface ColoredScatterPoint {
   readonly pt: readonly [number, number];
   readonly color: string;
@@ -67,6 +88,8 @@ export interface DraggableMarkerConfig {
   readonly shape?: 'circle' | 'square' | 'triangle';
   /** When true (and panZoom is not active), pointer-down anywhere in the plot starts dragging */
   readonly allowCanvasDrag?: boolean;
+  /** When true, marker stays visible as a reference but cannot be dragged (e.g. during MCMC playback) */
+  readonly disabled?: boolean;
   readonly ariaLabel?: string;
   readonly onChange: (nextPt: readonly [number, number]) => void;
 }
@@ -94,6 +117,7 @@ export interface CostLandscapePlotProps {
   readonly arrows?: readonly ArrowLayer[];
   readonly ringMarkers?: readonly RingMarker[];
   readonly marginals?: MarginalHistogramConfig;
+  readonly marginalCurves?: MarginalCurvesConfig;
   readonly highlightPoint?: readonly [number, number] | null;
   /** Optional scroll-to-zoom & drag-to-pan controller */
   readonly panZoom?: CostPlotPanZoom;
@@ -174,7 +198,7 @@ function renderTexAxisLabel(label: string) {
 
 const BASE_W = 420;
 const BASE_H = 340;
-const MARGINAL_W = 520;
+const MARGINAL_W = 540;
 const MARGINAL_H = 420;
 const BASE_PAD = { left: 48, right: 16, top: 14, bottom: 38 };
 
@@ -194,6 +218,7 @@ export function CostLandscapePlot({
   arrows,
   ringMarkers,
   marginals,
+  marginalCurves,
   highlightPoint,
   panZoom,
   draggableMarker,
@@ -206,9 +231,10 @@ export function CostLandscapePlot({
   const [isDragging, setIsDragging] = useState(false);
   const [isMarkerDragging, setIsMarkerDragging] = useState(false);
 
-  const W = marginals ? MARGINAL_W : BASE_W;
-  const H = marginals ? MARGINAL_H : BASE_H;
-  const PAD = marginals
+  const hasMarginals = Boolean(marginals || marginalCurves);
+  const W = hasMarginals ? MARGINAL_W : BASE_W;
+  const H = hasMarginals ? MARGINAL_H : BASE_H;
+  const PAD = hasMarginals
     ? { left: BASE_PAD.left, right: 86, top: 76, bottom: BASE_PAD.bottom }
     : BASE_PAD;
   const PW = W - PAD.left - PAD.right;
@@ -290,7 +316,7 @@ export function CostLandscapePlot({
   };
 
   const handleMarkerPointerDown = (event: ReactPointerEvent<SVGElement>) => {
-    if (!draggableMarker) return;
+    if (!draggableMarker || draggableMarker.disabled) return;
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     markerDraggingRef.current = true;
@@ -300,7 +326,7 @@ export function CostLandscapePlot({
   };
 
   const handleMarkerPointerMove = (event: ReactPointerEvent<SVGElement>) => {
-    if (!draggableMarker || !markerDraggingRef.current) return;
+    if (!draggableMarker || draggableMarker.disabled || !markerDraggingRef.current) return;
     event.stopPropagation();
     const next = clientToParam(event.clientX, event.clientY);
     if (next) draggableMarker.onChange(next);
@@ -417,13 +443,29 @@ export function CostLandscapePlot({
           style={{
             position: 'relative',
             zIndex: 1,
-            touchAction: panZoom?.enabled || draggableMarker ? 'none' : undefined,
+            touchAction:
+              panZoom?.enabled || (draggableMarker && !draggableMarker.disabled) ? 'none' : undefined,
           }}
         >
           <defs>
             <clipPath id={clipId}>
               <rect x={PAD.left} y={PAD.top} width={PW} height={PH} />
             </clipPath>
+            {marginalCurves ? (
+              <>
+                <clipPath id={`${clipId}-mx`}>
+                  <rect x={PAD.left} y={6} width={PW} height={PAD.top - 11} />
+                </clipPath>
+                <clipPath id={`${clipId}-my`}>
+                  <rect
+                    x={PAD.left + PW + 5}
+                    y={PAD.top}
+                    width={W - (PAD.left + PW + 5) - 6}
+                    height={PH}
+                  />
+                </clipPath>
+              </>
+            ) : null}
           </defs>
 
           <g clipPath={`url(#${clipId})`}>
@@ -644,7 +686,7 @@ export function CostLandscapePlot({
               onPointerCancel={handlePointerEnd}
               onDoubleClick={() => panZoom.onReset?.()}
             />
-          ) : draggableMarker?.allowCanvasDrag ? (
+          ) : draggableMarker?.allowCanvasDrag && !draggableMarker.disabled ? (
             <rect
               x={PAD.left}
               y={PAD.top}
@@ -664,29 +706,33 @@ export function CostLandscapePlot({
             const cx = toX(draggableMarker.pt[0]);
             const cy = toY(draggableMarker.pt[1]);
             const shape = draggableMarker.shape ?? 'circle';
+            const isLocked = Boolean(draggableMarker.disabled);
             return (
               <g
                 clipPath={`url(#${clipId})`}
                 role="slider"
                 aria-label={draggableMarker.ariaLabel ?? 'Draggable parameter marker'}
-                style={{ cursor: isMarkerDragging ? 'grabbing' : 'grab' }}
-                onPointerDown={handleMarkerPointerDown}
-                onPointerMove={handleMarkerPointerMove}
-                onPointerUp={handleMarkerPointerEnd}
-                onPointerCancel={handleMarkerPointerEnd}
+                aria-disabled={isLocked || undefined}
+                style={{ cursor: isLocked ? 'not-allowed' : isMarkerDragging ? 'grabbing' : 'grab' }}
+                onPointerDown={isLocked ? undefined : handleMarkerPointerDown}
+                onPointerMove={isLocked ? undefined : handleMarkerPointerMove}
+                onPointerUp={isLocked ? undefined : handleMarkerPointerEnd}
+                onPointerCancel={isLocked ? undefined : handleMarkerPointerEnd}
               >
+                {isLocked ? <title>Pause animation to move prior mean μ₀</title> : null}
                 {/* Soft interactive halo + generous invisible grab target */}
                 <circle
                   cx={cx}
                   cy={cy}
-                  r={isMarkerDragging ? 13.5 : 10.5}
+                  r={isLocked ? 9.5 : isMarkerDragging ? 13.5 : 10.5}
                   fill={draggableMarker.color}
-                  fillOpacity={isMarkerDragging ? 0.22 : 0.13}
+                  fillOpacity={isLocked ? 0.06 : isMarkerDragging ? 0.22 : 0.13}
                   stroke={draggableMarker.color}
-                  strokeOpacity={isMarkerDragging ? 0.75 : 0.45}
+                  strokeOpacity={isLocked ? 0.35 : isMarkerDragging ? 0.75 : 0.45}
+                  strokeDasharray={isLocked ? '2.5 2' : undefined}
                   strokeWidth={1.1}
                 />
-                <circle cx={cx} cy={cy} r={17} fill="transparent" />
+                {!isLocked ? <circle cx={cx} cy={cy} r={17} fill="transparent" /> : null}
                 {shape === 'triangle' ? (
                   <polygon
                     points={`${cx},${cy - 6.5} ${cx - 5.8},${cy + 5} ${cx + 5.8},${cy + 5}`}
@@ -885,6 +931,211 @@ export function CostLandscapePlot({
                   stroke="#94a3b8"
                   strokeWidth={0.8}
                 />
+              </g>
+            );
+          })() : null}
+
+          {/* Optional multi-method peak-normalized top & right marginal curve strips */}
+          {!marginals && marginalCurves ? (() => {
+            const stripGap = 5;
+            const topBaseY = PAD.top - stripGap;
+            const topH = PAD.top - stripGap - 6;
+            const rightBaseX = PAD.left + PW + stripGap;
+            const rightW = W - rightBaseX - 6;
+            const peakScale = 0.91;
+
+            const buildTopPaths = (series: MarginalCurveSeries) => {
+              if (series.points.length < 2) return null;
+              const coords: string[] = [];
+              let firstX = 0;
+              let lastX = 0;
+              for (let i = 0; i < series.points.length; i += 1) {
+                const pt = series.points[i]!;
+                const px = toX(pt[0]);
+                const h = Math.max(0, Math.min(1, Number.isFinite(pt[1]) ? pt[1] : 0));
+                const py = topBaseY - h * topH * peakScale;
+                if (i === 0) firstX = px;
+                lastX = px;
+                coords.push(`${px.toFixed(1)},${py.toFixed(1)}`);
+              }
+              const strokeD = `M ${coords.join(' L ')}`;
+              const fillD = `${strokeD} L ${lastX.toFixed(1)},${topBaseY.toFixed(1)} L ${firstX.toFixed(1)},${topBaseY.toFixed(1)} Z`;
+              return { strokeD, fillD };
+            };
+
+            const buildRightPaths = (series: MarginalCurveSeries) => {
+              if (series.points.length < 2) return null;
+              const coords: string[] = [];
+              let firstY = 0;
+              let lastY = 0;
+              for (let i = 0; i < series.points.length; i += 1) {
+                const pt = series.points[i]!;
+                const h = Math.max(0, Math.min(1, Number.isFinite(pt[1]) ? pt[1] : 0));
+                const px = rightBaseX + h * rightW * peakScale;
+                const py = toY(pt[0]);
+                if (i === 0) firstY = py;
+                lastY = py;
+                coords.push(`${px.toFixed(1)},${py.toFixed(1)}`);
+              }
+              const strokeD = `M ${coords.join(' L ')}`;
+              const fillD = `${strokeD} L ${rightBaseX.toFixed(1)},${lastY.toFixed(1)} L ${rightBaseX.toFixed(1)},${firstY.toFixed(1)} Z`;
+              return { strokeD, fillD };
+            };
+
+            const topItems = marginalCurves.curvesX
+              .map((s) => ({ series: s, paths: buildTopPaths(s) }))
+              .filter(
+                (item): item is { series: MarginalCurveSeries; paths: { strokeD: string; fillD: string } } =>
+                  item.paths !== null,
+              );
+            const rightItems = marginalCurves.curvesY
+              .map((s) => ({ series: s, paths: buildRightPaths(s) }))
+              .filter(
+                (item): item is { series: MarginalCurveSeries; paths: { strokeD: string; fillD: string } } =>
+                  item.paths !== null,
+              );
+
+            const topPeakY = topBaseY - topH * peakScale;
+            const rightPeakX = rightBaseX + rightW * peakScale;
+
+            return (
+              <g>
+                {/* Top marginal frame & peak=1 reference guide */}
+                <rect
+                  x={PAD.left}
+                  y={6}
+                  width={PW}
+                  height={topH}
+                  fill="#f8fafc"
+                  fillOpacity={0.72}
+                  stroke="#e2e8f0"
+                  strokeWidth={0.75}
+                />
+                <line
+                  x1={PAD.left}
+                  y1={topPeakY}
+                  x2={PAD.left + PW}
+                  y2={topPeakY}
+                  stroke="#cbd5e1"
+                  strokeWidth={0.75}
+                  strokeDasharray="2 3"
+                />
+                <g clipPath={`url(#${clipId}-mx)`}>
+                  {topItems.map(({ series, paths }, idx) =>
+                    (series.fillOpacity ?? 0) > 0 ? (
+                      <path
+                        key={`mxf-${series.id ?? idx}`}
+                        d={paths.fillD}
+                        fill={series.color}
+                        fillOpacity={series.fillOpacity}
+                        stroke="none"
+                      />
+                    ) : null,
+                  )}
+                  {topItems.map(({ series, paths }, idx) => (
+                    <path
+                      key={`mxs-${series.id ?? idx}`}
+                      d={paths.strokeD}
+                      fill="none"
+                      stroke={series.color}
+                      strokeWidth={series.width ?? 1.6}
+                      strokeOpacity={series.opacity ?? 0.92}
+                      strokeDasharray={series.dashArray ?? (series.dashed ? '5 3' : undefined)}
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                    />
+                  ))}
+                </g>
+                <line
+                  x1={PAD.left}
+                  y1={topBaseY}
+                  x2={PAD.left + PW}
+                  y2={topBaseY}
+                  stroke="#94a3b8"
+                  strokeWidth={0.8}
+                />
+
+                {/* Right marginal frame & peak=1 reference guide */}
+                <rect
+                  x={rightBaseX}
+                  y={PAD.top}
+                  width={rightW}
+                  height={PH}
+                  fill="#f8fafc"
+                  fillOpacity={0.72}
+                  stroke="#e2e8f0"
+                  strokeWidth={0.75}
+                />
+                <line
+                  x1={rightPeakX}
+                  y1={PAD.top}
+                  x2={rightPeakX}
+                  y2={PAD.top + PH}
+                  stroke="#cbd5e1"
+                  strokeWidth={0.75}
+                  strokeDasharray="2 3"
+                />
+                <g clipPath={`url(#${clipId}-my)`}>
+                  {rightItems.map(({ series, paths }, idx) =>
+                    (series.fillOpacity ?? 0) > 0 ? (
+                      <path
+                        key={`myf-${series.id ?? idx}`}
+                        d={paths.fillD}
+                        fill={series.color}
+                        fillOpacity={series.fillOpacity}
+                        stroke="none"
+                      />
+                    ) : null,
+                  )}
+                  {rightItems.map(({ series, paths }, idx) => (
+                    <path
+                      key={`mys-${series.id ?? idx}`}
+                      d={paths.strokeD}
+                      fill="none"
+                      stroke={series.color}
+                      strokeWidth={series.width ?? 1.6}
+                      strokeOpacity={series.opacity ?? 0.92}
+                      strokeDasharray={series.dashArray ?? (series.dashed ? '5 3' : undefined)}
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                    />
+                  ))}
+                </g>
+                <line
+                  x1={rightBaseX}
+                  y1={PAD.top}
+                  x2={rightBaseX}
+                  y2={PAD.top + PH}
+                  stroke="#94a3b8"
+                  strokeWidth={0.8}
+                />
+
+                {/* Subtle top-right corner caption */}
+                {marginalCurves.title || marginalCurves.subtitle ? (
+                  <g textAnchor="middle">
+                    {marginalCurves.title ? (
+                      <text
+                        x={rightBaseX + rightW / 2}
+                        y={6 + topH / 2 - (marginalCurves.subtitle ? 3 : -3)}
+                        fontSize={9.5}
+                        fontWeight={600}
+                        fill="#475569"
+                      >
+                        {marginalCurves.title}
+                      </text>
+                    ) : null}
+                    {marginalCurves.subtitle ? (
+                      <text
+                        x={rightBaseX + rightW / 2}
+                        y={6 + topH / 2 + 10}
+                        fontSize={8.5}
+                        fill="#64748b"
+                      >
+                        {marginalCurves.subtitle}
+                      </text>
+                    ) : null}
+                  </g>
+                ) : null}
               </g>
             );
           })() : null}

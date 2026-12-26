@@ -219,7 +219,7 @@ export const MODULE_GUIDES: Readonly<Record<ActiveModuleId, readonly SubpageGuid
       howToUse: [
         { lead: 'Animate MH steps:', text: 'Click ▶ Animate (or Next → to animate 1 step, +250 Steps for instant draws, ↺ Reset to clear) and adjust Speed (0.5×–15×) to watch marginal histograms converge against dashed pink 1C Laplace Gaussians.' },
         { lead: 'Switch Trace vs. ACF:', text: 'Use the top-right diagnostic toggle to inspect multi-walker traces with MSER burn-in alongside autocorrelation decay c(τ).' },
-        { lead: 'Test step presets:', text: 'Click Small / Tuned / Large in the sidebar to experience the isotropic step-size dilemma.' },
+        { lead: 'Test step presets & prior:', text: 'Click Small / Tuned / Large, drag the blue prior triangle μ₀ directly on Parameter Space (or use Prior σ₀, μ₁, μ₂), and note that model, prior, and sampler controls lock while the animation plays (pause to edit).' },
       ],
       thingsToTry: [
         { lead: 'Click Small vs. Large:', text: 'Small steps give high acceptance but huge τ_int; Large steps slam into stiff canyon walls and stall.' },
@@ -234,7 +234,7 @@ export const MODULE_GUIDES: Readonly<Record<ActiveModuleId, readonly SubpageGuid
       howToUse: [
         { lead: 'Animate stretch moves:', text: 'Click ▶ Animate, Next → (1 animated move), +250 Steps, or ↺ Reset to watch stretch moves, marginal histograms, and comparative traces grow in lockstep against MH.' },
         { lead: 'Compare ACF & Trace:', text: 'Inspect Ensemble (solid teal) vs. isotropic MH (dashed amber) on the exact same posterior and step budget.' },
-        { lead: 'Tune stretch scale a:', text: 'Adjust a around the default 2.0 and vary walker count K.' },
+        { lead: 'Tune stretch scale & prior:', text: 'Adjust stretch scale a, walker count K, and the draggable Gaussian prior (σ₀, μ₁, μ₂); sidebar controls lock while animating so your running chains stay intact.' },
       ],
       thingsToTry: [
         { lead: 'Watch rays align with canyons:', text: 'Notice how partner-walker rays automatically aim straight down Rational’s diagonal valley with zero gradient information.' },
@@ -248,7 +248,7 @@ export const MODULE_GUIDES: Readonly<Record<ActiveModuleId, readonly SubpageGuid
       summary: 'Watch symplectic leapfrog trajectories glide smoothly along curved valleys using gradients −∇U(θ), while monitoring Hamiltonian energy conservation H = U + K.',
       howToUse: [
         { lead: 'Animate leapfrog flight:', text: 'Click ▶ Animate, Next → (1 animated leapfrog roll), +250 Steps, or ↺ Reset to watch fading ghost arcs, marginal histograms, and live trace/ACF converge.' },
-        { lead: 'Test HMC presets:', text: 'Click Tuned, Big ε, and U-Turn in the sidebar to see energy blow-up vs. trajectory U-turns.' },
+        { lead: 'Test HMC presets & prior:', text: 'Click Tuned, Big ε, and U-Turn or drag the blue prior triangle μ₀ on Parameter Space (pause animation first to edit locked parameters).' },
         { lead: 'Flip Raw ↔ Log:', text: 'Switch parameterization to see how Log coordinates eliminate hard positivity wall rejections.' },
       ],
       thingsToTry: [
@@ -264,7 +264,7 @@ export const MODULE_GUIDES: Readonly<Record<ActiveModuleId, readonly SubpageGuid
       howToUse: [
         { lead: 'Twin Modes (Steps 1–2):', text: 'Load Two-Exponential and click ▶ Animate, Next →, +250 Steps, or ↺ Reset to watch Cold-Only marginals pile into one peak while Parallel Tempering builds symmetric twin peaks at exact T=1.' },
         { lead: 'Inadequacy T* (Steps 3–4):', text: 'Switch to Inadequacy T* and click ▶ Sweep T, Set T = χ²/dof, or Set T = T* (Sethna) to compare T=1 vs. tempered bands on the same vertical scale.' },
-        { lead: 'Vary M under Inadequacy:', text: 'Raise M from 16 to 48 and watch Sethna’s T* = χ²/P grow with M to counteract the Large-M Trap.' },
+        { lead: 'Move the Gaussian prior:', text: 'Drag the blue prior triangle μ₀ off the diagonal θ₁ = θ₂ (pause first) to see how an asymmetric prior breaks symmetry between the twin modes, or adjust σ₀, μ₁, μ₂ under Inadequacy T*.' },
       ],
       thingsToTry: [
         { lead: 'Compare Cold-Only vs. PT:', text: 'On Two-Exponential, verify the untempered cold chain stays trapped ~100%/0% in one mode while PT achieves balanced twin-mode sampling at exact T=1.' },
@@ -283,7 +283,7 @@ export const MODULE_GUIDES: Readonly<Record<ActiveModuleId, readonly SubpageGuid
       thingsToTry: [
         { lead: 'Verify the Linear limit:', text: 'Switch to Linear with σ₀ ≥ 2.5 and see Width Spread @ t* drop near 1.0× as all five methods coincide.' },
         { lead: 'Expose curvature on Rational:', text: 'Raise Noise σ× to 1.8× on Rational to watch Profile, Bootstrap, and MCMC peel away from symmetric FIM & Laplace ellipses.' },
-        { lead: 'Test Priors vs. Likelihood:', text: 'Tighten Prior σ₀ to 0.45 and watch Laplace & MCMC pull toward μ₀ while FIM, Profile, and Bootstrap stay fixed.' },
+        { lead: 'Test Priors vs. Likelihood:', text: 'Drag the blue prior triangle μ₀ directly on Parameter Space (or tighten Prior σ₀ to 0.45 and slide μ₁, μ₂) and watch Laplace & MCMC pull toward μ₀ while FIM, Profile, and Bootstrap stay fixed.' },
         { lead: 'Unlock twin modes on Two-Exponential:', text: 'Load Two-Exponential and switch MCMC Engine from HMC to Parallel Temp. to recover both parameter modes while verifying prediction symmetry.' },
       ],
     },

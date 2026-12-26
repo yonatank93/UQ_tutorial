@@ -4,7 +4,12 @@ import { LegendSwatch } from '../../components/common/LegendSwatch';
 import { MathFormula } from '../../components/common/MathFormula';
 import { ModelSelectorSidebar } from '../../components/common/ModelSelector';
 import { CostLandscapePlot } from '../../components/views/CostLandscapePlot';
-import type { DraggableMarkerConfig, PolylineLayer } from '../../components/views/CostLandscapePlot';
+import type {
+  DraggableMarkerConfig,
+  MarginalCurveSeries,
+  MarginalCurvesConfig,
+  PolylineLayer,
+} from '../../components/views/CostLandscapePlot';
 import { LineChartPlot } from '../../components/views/LineChartPlot';
 import {
   buildDefaultContourLevels,
@@ -16,6 +21,7 @@ import {
   findBestFit,
   sampleCostGrid,
 } from '../../math';
+import { buildGaussianMarginal, buildProfileMarginal } from './marginalUtils';
 import type { ParametricSharedProps } from './SubpageFimCurvature';
 
 type ProfileStep = 1 | 2 | 3 | 4;
@@ -118,10 +124,21 @@ export function SubpageParamProfile({
       confidence,
       55,
     );
+    const otherProfile = computeParameterProfile(
+      model,
+      paramIndex === 0 ? 1 : 0,
+      opt.theta,
+      obsT,
+      obsData,
+      sigma,
+      bounds,
+      confidence,
+      45,
+    );
     // 1-D Wilks threshold FIM ellipse so ellipse width directly matches the 1-D FIM parabola
     const fimEllipse = computeFimEllipse(opt.theta, fim.fim, profile.thresholdDeltaCost, 120);
     const yMaxProfile = Math.max(profile.thresholdDeltaCost * 2.6, 5.2);
-    return { opt, grid, contours, fim, profile, fimEllipse, yMaxProfile };
+    return { opt, grid, contours, fim, profile, otherProfile, fimEllipse, yMaxProfile };
   }, [model, obsT, obsData, sigma, bounds, paramIndex, confidence]);
 
   const nGrid = baseData.profile.grid.length;
@@ -259,6 +276,73 @@ export function SubpageParamProfile({
     { points: sliceLinePoints, color: '#4f46e5', width: 1.85, dashed: true },
   ];
 
+  const marginalCurves = useMemo<MarginalCurvesConfig>(() => {
+    const profX = paramIndex === 0 ? baseData.profile : baseData.otherProfile;
+    const profY = paramIndex === 1 ? baseData.profile : baseData.otherProfile;
+    const buildAxisSeries = (
+      axis: 0 | 1,
+      prof: typeof profX,
+      isActiveAxis: boolean,
+    ): MarginalCurveSeries[] => {
+      const series: MarginalCurveSeries[] = [];
+      if (isActiveAxis && isProgressive) {
+        series.push({
+          id: 'prof-ghost',
+          points: buildProfileMarginal(prof),
+          color: '#0f766e',
+          width: 1.2,
+          opacity: 0.24,
+        });
+        series.push({
+          id: 'prof',
+          points: buildProfileMarginal(prof, safeCursor + 1),
+          color: '#0f766e',
+          width: 1.8,
+          fillOpacity: 0.14,
+        });
+      } else {
+        series.push({
+          id: 'prof',
+          points: buildProfileMarginal(prof),
+          color: '#0f766e',
+          width: isActiveAxis ? 1.85 : 1.55,
+          fillOpacity: isActiveAxis ? 0.14 : 0.08,
+          opacity: isActiveAxis ? 0.96 : 0.78,
+        });
+      }
+      if (showFimRef) {
+        series.push({
+          id: 'fim',
+          points: buildGaussianMarginal(
+            baseData.opt.theta[axis],
+            baseData.fim.marginalStd[axis],
+            bounds[axis],
+          ),
+          color: '#db2777',
+          width: 1.5,
+          dashArray: '5 3',
+        });
+      }
+      return series;
+    };
+    return {
+      curvesX: buildAxisSeries(0, profX, paramIndex === 0),
+      curvesY: buildAxisSeries(1, profY, paramIndex === 1),
+      title: 'Rel. Profile',
+      subtitle: 'exp(−ΔL)',
+    };
+  }, [
+    paramIndex,
+    baseData.profile,
+    baseData.otherProfile,
+    baseData.opt.theta,
+    baseData.fim.marginalStd,
+    bounds,
+    isProgressive,
+    safeCursor,
+    showFimRef,
+  ]);
+
   // Build progressive profile curve for Bottom-Right
   const sweptGrid = isProgressive
     ? baseData.profile.grid.slice(0, safeCursor + 1)
@@ -288,7 +372,7 @@ export function SubpageParamProfile({
       <div className="interactive-shell">
         <div className="interactive-main">
           {/* Top row: Guided Derivation + Metrics (left) & Inner 1-D Nuisance Optimization Slice (right) */}
-          <div className="m1-top-row">
+          <div className="m1-top-row is-m2">
             <div className="m1-narrative-card">
               <div className="ws-header">
                 <h2>2A · Parameter Profile Likelihood &amp; Identifiability</h2>
@@ -393,13 +477,12 @@ export function SubpageParamProfile({
                 </span>
               </div>
               <p className="viz-card-desc">
-                1-D loss cross-section along the active indigo slice: the inner optimizer finds the
-                lowest teal point over {nSym}, whose height gives{' '}
-                <MathFormula tex="\Delta L_{\mathrm{PL}}" /> in the profile curve below.
+                1-D loss along the indigo slice: the optimizer finds the lowest teal point over{' '}
+                {nSym}, setting <MathFormula tex="\Delta L_{\mathrm{PL}}" /> below.
               </p>
-              <div className="viz-plot-host" style={{ minHeight: 110 }}>
+              <div className="viz-plot-host">
                 <LineChartPlot
-                  height={196}
+                  height={220}
                   xDomain={bounds[nuisanceIdx]}
                   yDomain={[0, sliceYMax]}
                   xLabel={`Nuisance ${nSym}`}
@@ -456,7 +539,7 @@ export function SubpageParamProfile({
           </div>
 
           {/* Bottom row: 2-D Parameter Space (left) & 1-D Profile Likelihood Curve (right) */}
-          <div className="ws-grid-2 m1-bottom-row">
+          <div className="ws-grid-2 m1-bottom-row is-tall">
             <figure className="viz-card">
               <div className="viz-card-head">
                 <span className="viz-caption">
@@ -464,9 +547,9 @@ export function SubpageParamProfile({
                 </span>
               </div>
               <p className="viz-card-desc">
-                Drag anywhere across the plot (or click ▶ Sweep) to slide the indigo slice and watch
-                the teal valley ridge <MathFormula tex="\hat{\theta}_{j \neq i}(\theta_i)" /> track
-                the nonlinear floor.
+                Drag across the plot (or click ▶ Sweep) to slide the indigo slice; top &amp; right
+                strips compare relative profile likelihood{' '}
+                <MathFormula tex={String.raw`e^{-\Delta L_{\mathrm{PL}}}`} /> against 1A FIM.
               </p>
               <div className="viz-plot-host">
                 <CostLandscapePlot
@@ -478,6 +561,7 @@ export function SubpageParamProfile({
                   optimum={baseData.opt.theta}
                   showFold={Boolean(model.exchangeSymmetric)}
                   polylines={paramPolylines}
+                  marginalCurves={marginalCurves}
                   draggableMarker={draggableProbeMarker}
                 />
               </div>
@@ -507,12 +591,12 @@ export function SubpageParamProfile({
                 </span>
               </div>
               <p className="viz-card-desc">
-                Each point records the minimum from the top-right slice. Shaded teal marks the exact{' '}
-                {Math.round(confidence * 100)}% CI where <MathFormula tex="\Delta L_{\mathrm{PL}}" />{' '}
-                crosses the amber Wilks line.
+                Each point records the top-right slice minimum; shaded teal marks the exact{' '}
+                {Math.round(confidence * 100)}% CI below the amber Wilks line.
               </p>
               <div className="viz-plot-host">
                 <LineChartPlot
+                  height={374}
                   xDomain={bounds[paramIndex]}
                   yDomain={[0, baseData.yMaxProfile]}
                   xLabel={pSym}

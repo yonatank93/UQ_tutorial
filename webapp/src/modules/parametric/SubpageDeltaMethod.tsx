@@ -4,7 +4,7 @@ import { LegendSwatch } from '../../components/common/LegendSwatch';
 import { MathFormula } from '../../components/common/MathFormula';
 import { ModelSelectorSidebar } from '../../components/common/ModelSelector';
 import { CostLandscapePlot } from '../../components/views/CostLandscapePlot';
-import type { ArrowLayer, PolylineLayer } from '../../components/views/CostLandscapePlot';
+import type { ArrowLayer, MarginalCurvesConfig, PolylineLayer } from '../../components/views/CostLandscapePlot';
 import { LineChartPlot } from '../../components/views/LineChartPlot';
 import { PredictionBandPlot } from '../../components/views/PredictionBandPlot';
 import {
@@ -19,6 +19,7 @@ import {
   jacobian,
   sampleCostGrid,
 } from '../../math';
+import { buildGaussianMarginal } from './marginalUtils';
 import type { ParametricSharedProps } from './SubpageFimCurvature';
 
 type DeltaStep = 1 | 2 | 3 | 4;
@@ -239,12 +240,38 @@ export function SubpageDeltaMethod({
   const sloppyPct = Math.round((data.starDecomp.sloppyVarianceShare[0] ?? 0) * 100);
   const [domLo, domHi] = model.inputDomain;
 
+  const marginalCurves = useMemo<MarginalCurvesConfig>(
+    () => ({
+      curvesX: [
+        {
+          id: 'fim',
+          points: buildGaussianMarginal(data.opt.theta[0], data.fim.marginalStd[0], bounds[0]),
+          color: '#db2777',
+          width: 1.75,
+          fillOpacity: 0.14,
+        },
+      ],
+      curvesY: [
+        {
+          id: 'fim',
+          points: buildGaussianMarginal(data.opt.theta[1], data.fim.marginalStd[1], bounds[1]),
+          color: '#db2777',
+          width: 1.75,
+          fillOpacity: 0.14,
+        },
+      ],
+      title: 'Marginals',
+      subtitle: 'peak = 1',
+    }),
+    [data.opt.theta, data.fim.marginalStd, bounds],
+  );
+
   return (
     <section className="subpage-frame">
       <div className="interactive-shell">
         <div className="interactive-main">
           {/* Top row: Guided Derivation + Metrics (left) & Stiff vs. Sloppy Variance Decomposition (right) */}
-          <div className="m1-top-row">
+          <div className="m1-top-row is-m2">
             <div className="m1-narrative-card">
               <h2>1B · Delta Method: Forward Uncertainty Propagation</h2>
 
@@ -322,9 +349,9 @@ export function SubpageDeltaMethod({
                 <MathFormula tex="\mathbf{v}_2" />) and stiff (<MathFormula tex="\mathbf{v}_1" />)
                 contributions—pinching near data anchors (orange dots) and flaring in extrapolation.
               </p>
-              <div className="viz-plot-host" style={{ minHeight: 110 }}>
+              <div className="viz-plot-host">
                 <LineChartPlot
-                  height={196}
+                  height={220}
                   xDomain={model.inputDomain}
                   yDomain={[0, data.decompYMax]}
                   xLabel="t"
@@ -395,7 +422,7 @@ export function SubpageDeltaMethod({
           </div>
 
           {/* Bottom row: Parameter Space Sensitivity (left) & Input-Output Band (right) */}
-          <div className="ws-grid-2 m1-bottom-row">
+          <div className="ws-grid-2 m1-bottom-row is-tall">
             <figure className="viz-card">
               <div className="viz-card-head">
                 <span className="viz-caption">
@@ -405,8 +432,8 @@ export function SubpageDeltaMethod({
               </div>
               <p className="viz-card-desc">
                 Scrub <MathFormula tex="t^*" /> to rotate <MathFormula tex="\mathbf{j}(t^*)" />{' '}
-                (indigo arrow); the dashed tangent lines bracket how wide the pink FIM ellipse
-                projects along <MathFormula tex="\mathbf{j}(t^*)" />.
+                (indigo arrow); dashed tangents bracket the FIM projection, while top &amp; right
+                strips show 1-D FIM marginals.
               </p>
               <div className="viz-plot-host">
                 <CostLandscapePlot
@@ -420,6 +447,7 @@ export function SubpageDeltaMethod({
                   showFold={Boolean(model.exchangeSymmetric)}
                   polylines={data.polylines}
                   arrows={data.arrows}
+                  marginalCurves={marginalCurves}
                 />
               </div>
               <div className="viz-legend">
@@ -459,6 +487,7 @@ export function SubpageDeltaMethod({
               <div className="viz-plot-host">
                 <PredictionBandPlot
                   xDomain={model.inputDomain}
+                  height={374}
                   bands={[
                     ...(showPredBand
                       ? [

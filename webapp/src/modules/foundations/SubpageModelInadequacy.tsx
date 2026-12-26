@@ -191,7 +191,7 @@ export function SubpageModelInadequacy({
                 <MathFormula tex="M \uparrow" />, while true curve error (dark) stalls at the
                 irreducible bias floor <MathFormula tex="\delta_\perp" /> (orange).
               </p>
-              <div className="viz-plot-host" style={{ minHeight: 110 }}>
+              <div className="viz-plot-host">
                 <VarianceScalingPlot
                   scalingCurve={analysis.scalingCurve}
                   currentM={nTrain}

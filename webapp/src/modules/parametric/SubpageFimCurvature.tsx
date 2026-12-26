@@ -4,7 +4,13 @@ import { LegendSwatch } from '../../components/common/LegendSwatch';
 import { MathFormula } from '../../components/common/MathFormula';
 import { ModelSelectorSidebar } from '../../components/common/ModelSelector';
 import { CostLandscapePlot } from '../../components/views/CostLandscapePlot';
-import type { ArrowLayer, CostPlotPanZoom, PolylineLayer } from '../../components/views/CostLandscapePlot';
+import type {
+  ArrowLayer,
+  CostPlotPanZoom,
+  MarginalCurveSeries,
+  MarginalCurvesConfig,
+  PolylineLayer,
+} from '../../components/views/CostLandscapePlot';
 import { FimWidthComparePlot } from '../../components/views/FimWidthComparePlot';
 import { LineChartPlot } from '../../components/views/LineChartPlot';
 import {
@@ -19,6 +25,7 @@ import {
   sampleCostGrid,
 } from '../../math';
 import type { Bounds, ModelDefinition, ParameterizationMode } from '../../math';
+import { buildGaussianMarginal } from './marginalUtils';
 
 export interface ParametricSharedProps {
   readonly baseModel: ModelDefinition;
@@ -328,12 +335,55 @@ export function SubpageFimCurvature({
       : []),
   ];
 
+  const marginalCurves = useMemo<MarginalCurvesConfig>(() => {
+    const curvesX: MarginalCurveSeries[] = [
+      {
+        id: 'fim-marg',
+        points: buildGaussianMarginal(data.opt.theta[0], data.fim.marginalStd[0], activeBounds[0]),
+        color: '#db2777',
+        width: 1.75,
+        fillOpacity: 0.13,
+      },
+    ];
+    const curvesY: MarginalCurveSeries[] = [
+      {
+        id: 'fim-marg',
+        points: buildGaussianMarginal(data.opt.theta[1], data.fim.marginalStd[1], activeBounds[1]),
+        color: '#db2777',
+        width: 1.75,
+        fillOpacity: 0.13,
+      },
+    ];
+    if (showGeometryOverlay) {
+      curvesX.push({
+        id: 'fim-cond',
+        points: buildGaussianMarginal(data.opt.theta[0], data.fim.conditionalStd[0], activeBounds[0]),
+        color: '#8b5cf6',
+        width: 1.6,
+        dashArray: '4 3',
+      });
+      curvesY.push({
+        id: 'fim-cond',
+        points: buildGaussianMarginal(data.opt.theta[1], data.fim.conditionalStd[1], activeBounds[1]),
+        color: '#8b5cf6',
+        width: 1.6,
+        dashArray: '4 3',
+      });
+    }
+    return {
+      curvesX,
+      curvesY,
+      title: 'Marginals',
+      subtitle: 'peak = 1',
+    };
+  }, [data.opt.theta, data.fim.marginalStd, data.fim.conditionalStd, activeBounds, showGeometryOverlay]);
+
   return (
     <section className="subpage-frame">
       <div className="interactive-shell">
         <div className="interactive-main">
           {/* Top row: Guided Derivation + Metrics (left) & Conditional vs. Marginalized Widths (right) */}
-          <div className="m1-top-row">
+          <div className="m1-top-row is-m2">
             <div className="m1-narrative-card">
               <div className="ws-header">
                 <h2>1A · Fisher Information &amp; Local Curvature</h2>
@@ -434,7 +484,7 @@ export function SubpageFimCurvature({
                 <MathFormula tex="1/\sqrt{\mathcal{I}_{ii}}" />; principal axes isolate stiff vs.
                 sloppy scales.
               </p>
-              <div className="viz-plot-host" style={{ minHeight: 110 }}>
+              <div className="viz-plot-host">
                 <FimWidthComparePlot
                   paramLabels={[p0Sym, p1Sym]}
                   conditionalStd={data.fim.conditionalStd}
@@ -465,7 +515,7 @@ export function SubpageFimCurvature({
           </div>
 
           {/* Bottom row: Parameter Space (left) & 1-D Curvature Slice Test (right) */}
-          <div className="ws-grid-2 m1-bottom-row">
+          <div className="ws-grid-2 m1-bottom-row is-tall">
             <figure className="viz-card">
               <div className="viz-card-head">
                 <span className="viz-caption">
@@ -473,8 +523,9 @@ export function SubpageFimCurvature({
                 </span>
               </div>
               <p className="viz-card-desc">
-                Pink FIM ellipse approximates the dashed teal exact iso-loss curve near{' '}
-                <MathFormula tex="\hat{\boldsymbol{\theta}}" />. Scroll to zoom or drag to pan.
+                Pink FIM ellipse approximates dashed teal exact{' '}
+                <MathFormula tex="\Delta L" /> near <MathFormula tex="\hat{\boldsymbol{\theta}}" />;
+                margins show 1-D FIM densities. Scroll to zoom or drag to pan.
               </p>
               <div className="viz-plot-host">
                 <CostLandscapePlot
@@ -488,6 +539,7 @@ export function SubpageFimCurvature({
                   showFold={Boolean(model.exchangeSymmetric)}
                   polylines={paramPolylines}
                   arrows={data.arrows}
+                  marginalCurves={marginalCurves}
                   panZoom={panZoom}
                 />
               </div>
@@ -539,6 +591,7 @@ export function SubpageFimCurvature({
               </p>
               <div className="viz-plot-host">
                 <LineChartPlot
+                  height={374}
                   xDomain={[-3, 3]}
                   yDomain={[0, data.sliceYMax]}
                   xLabel="Local eigen-axis step u (FIM σ units)"

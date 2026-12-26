@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { LegendSwatch } from '../../components/common/LegendSwatch';
 import { MathFormula } from '../../components/common/MathFormula';
@@ -7,6 +7,7 @@ import { easeInOutCubic, lerpPt, useRafLoop } from '../../components/common/useR
 import { CostLandscapePlot } from '../../components/views/CostLandscapePlot';
 import type {
   ArrowLayer,
+  DraggableMarkerConfig,
   MarginalHistogramConfig,
   PolylineLayer,
   RingMarker,
@@ -22,11 +23,17 @@ import {
   findBestFit,
   makeBootstrapDataset,
   runMcmc,
-  sampleCostGrid,
   samplePosteriorCostGrid,
 } from '../../math';
 import type { ParallelTemperingStream } from '../../math';
 import { twoExponentialModel } from '../../models/catalog';
+import {
+  PriorControls,
+  SidebarLockBadge,
+  buildPriorCircle,
+  clampPriorMean,
+  defaultPriorMeanForModel,
+} from './PriorControls';
 import type { ParametricSharedProps } from './SubpageFimCurvature';
 
 type TempStep = 1 | 2 | 3 | 4;
@@ -186,6 +193,13 @@ export function SubpageMcmcTempering({
   const [step, setStep] = useState<TempStep>(1);
   const [mode, setMode] = useState<TempMode>('multimodal');
   const [tMax, setTMax] = useState(64);
+  const [priorStd, setPriorStd] = useState(2.2);
+  const [priorMu0, setPriorMu0] = useState(
+    () => defaultPriorMeanForModel(baseModel.id, paramMode, bounds)[0],
+  );
+  const [priorMu1, setPriorMu1] = useState(
+    () => defaultPriorMeanForModel(baseModel.id, paramMode, bounds)[1],
+  );
   const [seed, setSeed] = useState(41);
 
   // Mode 1 (Multimodal Parallel Tempering) unlimited live streaming state
@@ -198,6 +212,17 @@ export function SubpageMcmcTempering({
   const [nTrain, setNTrain] = useState(28);
   const [userTemp, setUserTemp] = useState(12.0);
   const [isSweepingT, setIsSweepingT] = useState(false);
+
+  useEffect(() => {
+    const [d0, d1] = defaultPriorMeanForModel(baseModel.id, paramMode, bounds);
+    setPriorMu0(d0);
+    setPriorMu1(d1);
+    setPriorStd(paramMode === 'log' ? 1.8 : 2.2);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baseModel.id, paramMode]);
+
+  const [clampedMu0, clampedMu1] = clampPriorMean([priorMu0, priorMu1], bounds);
+  const isLocked = isPlayingSwaps || isSweepingT;
 
   const p0Sym = model.parameters[0]?.symbol ?? 'θ₁';
   const p1Sym = model.parameters[1]?.symbol ?? 'θ₂';
@@ -212,12 +237,9 @@ export function SubpageMcmcTempering({
       seed,
     );
 
-    const [bx, by] = bounds;
-    const priorMean: [number, number] =
-      paramMode === 'log'
-        ? [0, 0]
-        : [0.5 * (bx[0] + bx[1]), 0.5 * (by[0] + by[1])];
-    const priorStd = paramMode === 'log' ? 1.8 : 2.2;
+    const priorMean: [number, number] = [clampedMu0, clampedMu1];
+    const priorCircle = buildPriorCircle(priorMean, priorStd, 84);
+    const mle = findBestFit(model, ds.tTrain, ds.yTrain, ds.sigmaTrain, bounds);
 
     let startPt: [number, number];
     if (baseModel.id === 'two-exponential') {
@@ -230,7 +252,7 @@ export function SubpageMcmcTempering({
           ? [Math.log(rawMode1[0]), Math.log(rawMode1[1])]
           : rawMode1;
     } else {
-      startPt = findBestFit(model, ds.tTrain, ds.yTrain, ds.sigmaTrain, bounds).theta;
+      startPt = mle.theta;
     }
 
     const postGrid = samplePosteriorCostGrid(
@@ -248,8 +270,26 @@ export function SubpageMcmcTempering({
     const ratio = Math.pow(Math.max(4, tMax), 1 / 3);
     const ladder = [1.0, Number(ratio.toFixed(1)), Number((ratio * ratio).toFixed(1)), tMax];
 
-    return { ds, priorMean, priorStd, startPt, postGrid, contours, ladder };
-  }, [baseModel, model, paramMode, bounds, sigmaScale, tMax, seed]);
+    return { ds, mle, priorMean, priorCircle, priorStd, startPt, postGrid, contours, ladder };
+  }, [baseModel, model, paramMode, bounds, sigmaScale, clampedMu0, clampedMu1, priorStd, tMax, seed]);
+
+  const handleDragPriorMean = useCallback((nextPt: readonly [number, number]) => {
+    setPriorMu0(Number(nextPt[0].toFixed(2)));
+    setPriorMu1(Number(nextPt[1].toFixed(2)));
+  }, []);
+
+  const draggablePriorMarker = useMemo<DraggableMarkerConfig>(
+    () => ({
+      pt: [clampedMu0, clampedMu1],
+      color: '#356ba3',
+      shape: 'triangle',
+      allowCanvasDrag: true,
+      disabled: isLocked,
+      ariaLabel: 'Drag to move Gaussian prior mean μ₀',
+      onChange: handleDragPriorMean,
+    }),
+    [clampedMu0, clampedMu1, isLocked, handleDragPriorMean],
+  );
 
   const ptStreamRef = useRef<ParallelTemperingStream | null>(null);
   const ptKeyRef = useRef<object | null>(null);
@@ -374,12 +414,8 @@ export function SubpageMcmcTempering({
     if (mode !== 'inadequacy') return null;
 
     const ds = makeBootstrapDataset(baseModel, 'misspecified', nTrain, sigmaScale, seed + 7);
-    const [bx, by] = bounds;
-    const priorMean: [number, number] =
-      paramMode === 'log'
-        ? [0, 0]
-        : [0.5 * (bx[0] + bx[1]), 0.5 * (by[0] + by[1])];
-    const priorStd = paramMode === 'log' ? 1.8 : 2.2;
+    const priorMean: [number, number] = [clampedMu0, clampedMu1];
+    const priorCircle = buildPriorCircle(priorMean, priorStd, 84);
 
     const opt = findBestFit(model, ds.tTrain, ds.yTrain, ds.sigmaTrain, bounds);
     const tDof = estimateInadequacyTemperature(
@@ -401,7 +437,16 @@ export function SubpageMcmcTempering({
     const maxSliderT = Math.max(20, Math.ceil(tSethna * 1.6));
     const effTemp = Math.min(maxSliderT, Math.max(1.0, userTemp));
 
-    const grid = sampleCostGrid(model, bounds, ds.tTrain, ds.yTrain, ds.sigmaTrain, 54);
+    const grid = samplePosteriorCostGrid(
+      model,
+      bounds,
+      ds.tTrain,
+      ds.yTrain,
+      ds.sigmaTrain,
+      priorMean,
+      priorStd,
+      54,
+    );
     const contours = extractContours(grid, buildDefaultContourLevels(grid, 7));
 
     const coldMcmc = runMcmc({
@@ -490,6 +535,7 @@ export function SubpageMcmcTempering({
     return {
       ds,
       opt,
+      priorCircle,
       tDof,
       tSethna,
       maxSliderT,
@@ -504,7 +550,7 @@ export function SubpageMcmcTempering({
       coldCov,
       tempCov,
     };
-  }, [mode, baseModel, model, paramMode, bounds, nTrain, sigmaScale, seed, userTemp, confidence]);
+  }, [mode, baseModel, model, bounds, nTrain, sigmaScale, clampedMu0, clampedMu1, priorStd, seed, userTemp, confidence]);
 
   useEffect(() => {
     if (mode === 'inadequacy') setIsSweepingT(false);
@@ -579,7 +625,9 @@ export function SubpageMcmcTempering({
     },
   ];
 
-  const ptPolylines: PolylineLayer[] = [];
+  const ptPolylines: PolylineLayer[] = [
+    { points: ptSetup.priorCircle, color: '#356ba3', width: 1.45, dashArray: '2 3', opacity: 0.78 },
+  ];
   const ptSwapArrows: ArrowLayer[] = [];
   const ptSwapMarkers: {
     readonly pt: readonly [number, number];
@@ -654,7 +702,7 @@ export function SubpageMcmcTempering({
       <div className="interactive-shell">
         <div className="interactive-main">
           {/* Top Row: Guided Derivation + Metrics (left) & Ladder Summary OR Parameter Clouds (right) */}
-          <div className="m1-top-row is-mcmc">
+          <div className="m1-top-row is-m2">
             <div className="m1-narrative-card">
               <h2>4D · Parallel Tempering &amp; Model Inadequacy (T*)</h2>
 
@@ -739,8 +787,13 @@ export function SubpageMcmcTempering({
                         <button
                           type="button"
                           className="chip-btn"
+                          disabled={isLocked}
                           onClick={() => onSelectModel('two-exponential')}
-                          title="Switch to Two-Exponential to see twin exchange-symmetry modes"
+                          title={
+                            isLocked
+                              ? 'Pause animation to switch model'
+                              : 'Switch to Two-Exponential to see twin exchange-symmetry modes'
+                          }
                         >
                           Load Two-Exp.
                         </button>
@@ -951,14 +1004,17 @@ export function SubpageMcmcTempering({
               <figure className="viz-card">
                 <div className="viz-card-head">
                   <span className="viz-caption">
-                    Parameter Space: Tight T = 1 vs. Widened T = {inadeqData.effTemp.toFixed(1)}
+                    Posterior Surface <MathFormula tex="U(\boldsymbol{\theta})" />:{' '}
+                    <MathFormula tex="T=1" /> vs.{' '}
+                    <MathFormula tex={`T=${inadeqData.effTemp.toFixed(1)}`} />
                   </span>
                 </div>
                 <p className="viz-card-desc">
-                  Raising <MathFormula tex="T" /> inflates the posterior cloud (teal) outward from
-                  the overconfident <MathFormula tex="T=1" /> core (pink) along the loss valley.
+                  Background shows the <MathFormula tex="T=1" /> negative log-posterior{' '}
+                  <MathFormula tex="U(\boldsymbol{\theta})" />; raising <MathFormula tex="T" />{' '}
+                  inflates the teal cloud outward from the overconfident pink core.
                 </p>
-                <div className="viz-plot-host" style={{ minHeight: 110 }}>
+                <div className="viz-plot-host">
                   <CostLandscapePlot
                     costGrid={inadeqData.grid}
                     contours={inadeqData.contours}
@@ -967,6 +1023,16 @@ export function SubpageMcmcTempering({
                     yLabel={p1Sym}
                     optimum={inadeqData.opt.theta}
                     showFold={Boolean(model.exchangeSymmetric)}
+                    polylines={[
+                      {
+                        points: inadeqData.priorCircle,
+                        color: '#356ba3',
+                        width: 1.45,
+                        dashArray: '2 3',
+                        opacity: 0.8,
+                      },
+                    ]}
+                    draggableMarker={draggablePriorMarker}
                     scatterLayers={[
                       {
                         points: inadeqData.tempMcmc.samplesFlat,
@@ -986,11 +1052,16 @@ export function SubpageMcmcTempering({
                 <div className="viz-legend">
                   <span className="viz-legend-item">
                     <span className="swatch-dot" style={{ background: '#db2777' }} />
-                    Standard <MathFormula tex="T=1" />
+                    <MathFormula tex="T=1" />
                   </span>
                   <span className="viz-legend-item">
                     <span className="swatch-dot" style={{ background: '#0f766e' }} />
-                    Tempered <MathFormula tex={`T=${inadeqData.effTemp.toFixed(1)}`} />
+                    <MathFormula tex={`T=${inadeqData.effTemp.toFixed(1)}`} />
+                  </span>
+                  <span className="viz-legend-item">
+                    <span className="swatch-triangle" style={{ borderBottomColor: '#356ba3' }} />
+                    <LegendSwatch kind="dotted" color="#356ba3" />
+                    Prior (<MathFormula tex="1\sigma" />)
                   </span>
                 </div>
               </figure>
@@ -1003,13 +1074,14 @@ export function SubpageMcmcTempering({
               <figure className="viz-card">
                 <div className="viz-card-head">
                   <span className="viz-caption">
-                    1. Cold-Only (T = 1 Alone) &amp; Single-Mode Marginals
+                    1. Cold-Only on Posterior <MathFormula tex="U(\boldsymbol{\theta})" /> (
+                    <MathFormula tex="T=1" /> Alone)
                   </span>
                 </div>
                 <p className="viz-card-desc">
-                  Without hot-chain swaps, walkers cannot cross{' '}
-                  <MathFormula tex="\theta_1 = \theta_2" />—notice both marginal histograms pile up
-                  in only ONE peak!
+                  Surface is negative log-posterior <MathFormula tex="U(\boldsymbol{\theta})" />.
+                  Without hot swaps, walkers stay trapped on one side of{' '}
+                  <MathFormula tex="\theta_1 = \theta_2" /> (one peak)!
                 </p>
                 <div className="viz-plot-host">
                   <CostLandscapePlot
@@ -1020,6 +1092,16 @@ export function SubpageMcmcTempering({
                     yLabel={p1Sym}
                     showFold={Boolean(model.exchangeSymmetric)}
                     marginals={coldOnlyMarginals}
+                    polylines={[
+                      {
+                        points: ptSetup.priorCircle,
+                        color: '#356ba3',
+                        width: 1.45,
+                        dashArray: '2 3',
+                        opacity: 0.78,
+                      },
+                    ]}
+                    draggableMarker={draggablePriorMarker}
                     secondaryMarkers={[{ pt: ptSetup.startPt, color: '#d97706', shape: 'square' }]}
                     scatterLayers={[
                       {
@@ -1034,11 +1116,16 @@ export function SubpageMcmcTempering({
                 <div className="viz-legend">
                   <span className="viz-legend-item">
                     <span className="swatch-dot" style={{ background: '#db2777' }} />
-                    Cold-only <MathFormula tex="T=1" /> &amp; marginals
+                    Cold-only <MathFormula tex="T=1" />
                   </span>
                   <span className="viz-legend-item">
                     <span className="swatch-dot" style={{ background: '#d97706' }} />
                     Init. mode
+                  </span>
+                  <span className="viz-legend-item">
+                    <span className="swatch-triangle" style={{ borderBottomColor: '#356ba3' }} />
+                    <LegendSwatch kind="dotted" color="#356ba3" />
+                    Prior (<MathFormula tex="1\sigma" />)
                   </span>
                 </div>
               </figure>
@@ -1046,7 +1133,8 @@ export function SubpageMcmcTempering({
               <figure className="viz-card">
                 <div className="viz-card-head">
                   <span className="viz-caption">
-                    2. Parallel-Tempered (T = 1) &amp; Twin-Mode Marginals
+                    2. Parallel-Tempered on Posterior <MathFormula tex="U(\boldsymbol{\theta})" />{' '}
+                    (Exact <MathFormula tex="T=1" />)
                   </span>
                   {ptState.featuredSwap ? (
                     <span
@@ -1060,9 +1148,9 @@ export function SubpageMcmcTempering({
                   ) : null}
                 </div>
                 <p className="viz-card-desc">
-                  Coupled to <MathFormula tex={`T_{\\max}=${tMax}`} />: curved swaps teleport states
-                  across the fold, building symmetric twin-peaked marginal histograms at exact{' '}
-                  <MathFormula tex="T=1" />!
+                  Coupled to <MathFormula tex={`T_{\\max}=${tMax}`} />: swaps teleport states
+                  across the fold, building symmetric twin-peaked marginals at exact{' '}
+                  <MathFormula tex="T=1" />.
                 </p>
                 <div className="viz-plot-host">
                   <CostLandscapePlot
@@ -1078,12 +1166,13 @@ export function SubpageMcmcTempering({
                     arrows={ptSwapArrows}
                     ringMarkers={ptRingMarkers}
                     secondaryMarkers={ptSwapMarkers}
+                    draggableMarker={draggablePriorMarker}
                   />
                 </div>
                 <div className="viz-legend">
                   <span className="viz-legend-item">
                     <span className="swatch-dot" style={{ background: '#0f766e' }} />
-                    Exact <MathFormula tex="T=1" /> &amp; marginals
+                    <MathFormula tex="T=1" />
                   </span>
                   <span className="viz-legend-item">
                     <span className="swatch-dot" style={{ background: '#d97706' }} />
@@ -1091,7 +1180,12 @@ export function SubpageMcmcTempering({
                   </span>
                   <span className="viz-legend-item">
                     <LegendSwatch kind="solid" color="#059669" />
-                    Replica swap
+                    Swap
+                  </span>
+                  <span className="viz-legend-item">
+                    <span className="swatch-triangle" style={{ borderBottomColor: '#356ba3' }} />
+                    <LegendSwatch kind="dotted" color="#356ba3" />
+                    Prior (<MathFormula tex="1\sigma" />)
                   </span>
                 </div>
               </figure>
@@ -1116,7 +1210,7 @@ export function SubpageMcmcTempering({
                   <PredictionBandPlot
                     xDomain={baseModel.inputDomain}
                     yDomain={inadeqData.sharedYDomain}
-                    height={388}
+                    height={374}
                     bands={[
                       {
                         t: inadeqData.coldBand.tEval,
@@ -1193,7 +1287,7 @@ export function SubpageMcmcTempering({
                   <PredictionBandPlot
                     xDomain={baseModel.inputDomain}
                     yDomain={inadeqData.sharedYDomain}
-                    height={388}
+                    height={374}
                     bands={[
                       {
                         t: inadeqData.tempBand.tEval,
@@ -1261,6 +1355,7 @@ export function SubpageMcmcTempering({
             parameterization={paramMode}
             parameterBounds={bounds}
             sigmaScale={sigmaScale}
+            disabled={isLocked}
             onSelectModel={onSelectModel}
             onSetParameterization={onSetParameterization}
             onSetParameterBound={onSetParameterBound}
@@ -1273,6 +1368,10 @@ export function SubpageMcmcTempering({
               setTMax(64);
               setNTrain(28);
               setUserTemp(12.0);
+              setPriorStd(2.2);
+              const [d0, d1] = defaultPriorMeanForModel('rational', 'raw', bounds);
+              setPriorMu0(d0);
+              setPriorMu1(d1);
               setSeed(41);
               setSpeed(1.0);
               setIsPlayingSwaps(false);
@@ -1281,51 +1380,57 @@ export function SubpageMcmcTempering({
             selectId="m2-temp-model"
           />
 
-          <div className="sidebar-card">
+          <div className={isLocked ? 'sidebar-card is-locked' : 'sidebar-card'}>
             <div className="sidebar-card-title">
               <span>Tempering Controls</span>
-              <button
-                type="button"
-                className="chip-btn"
-                style={{ textTransform: 'none', whiteSpace: 'nowrap' }}
-                onClick={() => setSeed((s) => s + 13)}
-                title="Run with a fresh synthetic dataset and Markov chains"
-              >
-                Resample
-              </button>
+              {isLocked ? (
+                <SidebarLockBadge />
+              ) : (
+                <button
+                  type="button"
+                  className="chip-btn"
+                  style={{ textTransform: 'none', whiteSpace: 'nowrap' }}
+                  onClick={() => setSeed((s) => s + 13)}
+                  title="Run with a fresh synthetic dataset and Markov chains"
+                >
+                  Resample
+                </button>
+              )}
             </div>
 
-            <div className="toggle-row">
-              <span>Focus</span>
-              <div className="chip-group">
-                <button
-                  type="button"
-                  className={mode === 'multimodal' ? 'chip-btn is-accent' : 'chip-btn'}
-                  onClick={() => {
-                    setMode('multimodal');
-                    setStep(2);
-                    setIsSweepingT(false);
-                  }}
-                >
-                  Twin Modes
-                </button>
-                <button
-                  type="button"
-                  className={mode === 'inadequacy' ? 'chip-btn is-accent' : 'chip-btn'}
-                  onClick={() => {
-                    setMode('inadequacy');
-                    setStep(4);
-                    setIsPlayingSwaps(false);
-                  }}
-                >
-                  Inadequacy T*
-                </button>
+            <div className={isLocked ? 'sidebar-lock-group is-locked' : 'sidebar-lock-group'}>
+              <div className="toggle-row">
+                <span>Focus</span>
+                <div className="chip-group">
+                  <button
+                    type="button"
+                    className={mode === 'multimodal' ? 'chip-btn is-accent' : 'chip-btn'}
+                    disabled={isLocked}
+                    onClick={() => {
+                      setMode('multimodal');
+                      setStep(2);
+                      setIsSweepingT(false);
+                    }}
+                  >
+                    Twin Modes
+                  </button>
+                  <button
+                    type="button"
+                    className={mode === 'inadequacy' ? 'chip-btn is-accent' : 'chip-btn'}
+                    disabled={isLocked}
+                    onClick={() => {
+                      setMode('inadequacy');
+                      setStep(4);
+                      setIsPlayingSwaps(false);
+                    }}
+                  >
+                    Inadequacy T*
+                  </button>
+                </div>
               </div>
-            </div>
 
-            {mode === 'multimodal' ? (
-              <>
-                <label className="slider-row">
+              {mode === 'multimodal' ? (
+                <label className={isLocked ? 'slider-row is-disabled' : 'slider-row'}>
                   <span>
                     Top <MathFormula tex="T_{\max}" />
                   </span>
@@ -1334,12 +1439,92 @@ export function SubpageMcmcTempering({
                     min={8}
                     max={128}
                     step={8}
+                    disabled={isLocked}
                     value={tMax}
                     onChange={(e) => setTMax(Number(e.target.value))}
                   />
                   <span className="slider-val">{tMax}</span>
                 </label>
+              ) : (
+                <>
+                  <label className={isLocked ? 'slider-row is-disabled' : 'slider-row'}>
+                    <span>
+                      Temp. <MathFormula tex="T" />
+                    </span>
+                    <input
+                      type="range"
+                      min={1}
+                      max={inadeqData?.maxSliderT ?? 60}
+                      step={0.5}
+                      disabled={isLocked}
+                      value={inadeqData?.effTemp ?? userTemp}
+                      onChange={(e) => {
+                        setIsSweepingT(false);
+                        setUserTemp(Number(e.target.value));
+                      }}
+                    />
+                    <span className="slider-val">
+                      {(inadeqData?.effTemp ?? userTemp).toFixed(1)}
+                    </span>
+                  </label>
 
+                  <label className={isLocked ? 'slider-row is-disabled' : 'slider-row'}>
+                    <span>
+                      Data size <MathFormula tex="M" />
+                    </span>
+                    <input
+                      type="range"
+                      min={16}
+                      max={48}
+                      step={4}
+                      disabled={isLocked}
+                      value={nTrain}
+                      onChange={(e) => setNTrain(Number(e.target.value))}
+                    />
+                    <span className="slider-val">{nTrain}</span>
+                  </label>
+
+                  <div className="toggle-row">
+                    <span>Confidence</span>
+                    <div className="chip-group">
+                      {[0.68, 0.9, 0.95].map((lvl) => (
+                        <button
+                          key={lvl}
+                          type="button"
+                          className={confidence === lvl ? 'chip-btn is-accent' : 'chip-btn'}
+                          disabled={isLocked}
+                          onClick={() => onSetConfidence(lvl)}
+                        >
+                          {Math.round(lvl * 100)}%
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <PriorControls
+                bounds={bounds}
+                priorStd={priorStd}
+                priorMu0={clampedMu0}
+                priorMu1={clampedMu1}
+                onSetPriorStd={setPriorStd}
+                onSetPriorMu0={setPriorMu0}
+                onSetPriorMu1={setPriorMu1}
+                onPinToBestFit={() => {
+                  const target =
+                    mode === 'inadequacy' && inadeqData ? inadeqData.opt.theta : ptSetup.mle.theta;
+                  setPriorMu0(Number(target[0].toFixed(2)));
+                  setPriorMu1(Number(target[1].toFixed(2)));
+                }}
+                minSigma={0.35}
+                maxSigma={3.2}
+                disabled={isLocked}
+              />
+            </div>
+
+            {mode === 'multimodal' ? (
+              <div className="sidebar-subdivider">
                 <label className="slider-row">
                   <span>Speed</span>
                   <input
@@ -1352,61 +1537,8 @@ export function SubpageMcmcTempering({
                   />
                   <span className="slider-val">{speed.toFixed(1)}×</span>
                 </label>
-              </>
-            ) : (
-              <>
-                <label className="slider-row">
-                  <span>
-                    Temp. <MathFormula tex="T" />
-                  </span>
-                  <input
-                    type="range"
-                    min={1}
-                    max={inadeqData?.maxSliderT ?? 60}
-                    step={0.5}
-                    value={inadeqData?.effTemp ?? userTemp}
-                    onChange={(e) => {
-                      setIsSweepingT(false);
-                      setUserTemp(Number(e.target.value));
-                    }}
-                  />
-                  <span className="slider-val">
-                    {(inadeqData?.effTemp ?? userTemp).toFixed(1)}
-                  </span>
-                </label>
-
-                <label className="slider-row">
-                  <span>
-                    Data size <MathFormula tex="M" />
-                  </span>
-                  <input
-                    type="range"
-                    min={16}
-                    max={48}
-                    step={4}
-                    value={nTrain}
-                    onChange={(e) => setNTrain(Number(e.target.value))}
-                  />
-                  <span className="slider-val">{nTrain}</span>
-                </label>
-
-                <div className="toggle-row">
-                  <span>Confidence</span>
-                  <div className="chip-group">
-                    {[0.68, 0.9, 0.95].map((lvl) => (
-                      <button
-                        key={lvl}
-                        type="button"
-                        className={confidence === lvl ? 'chip-btn is-accent' : 'chip-btn'}
-                        onClick={() => onSetConfidence(lvl)}
-                      >
-                        {Math.round(lvl * 100)}%
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </>
-            )}
+              </div>
+            ) : null}
           </div>
         </aside>
       </div>

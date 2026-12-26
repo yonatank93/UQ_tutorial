@@ -11,11 +11,11 @@ export interface BootstrapReplicatePlotProps {
   readonly yTrain: readonly number[];
   readonly yHatTrain: readonly number[];
   readonly sigmaNom: number;
-  readonly replicate: BootstrapReplicate;
+  readonly replicate: BootstrapReplicate | null;
 }
 
 const W = 480;
-const H = 224;
+const H = 220;
 const PAD = { left: 48, right: 16, top: 14, bottom: 34 };
 const PW = W - PAD.left - PAD.right;
 const PH = H - PAD.top - PAD.bottom;
@@ -138,7 +138,9 @@ export function BootstrapReplicatePlot({
 
   // Residual Bootstrap: pick 2 clearest donor -> recipient transfers (1 positive in amber, 1 negative in rose)
   const residualTransfers = useMemo(() => {
-    if (kind !== 'residual' || replicate.donorIndices.length !== tTrain.length) return [];
+    if (!replicate || kind !== 'residual' || replicate.donorIndices.length !== tTrain.length) {
+      return [];
+    }
     const candidates: {
       donorIdx: number;
       recipIdx: number;
@@ -192,7 +194,7 @@ export function BootstrapReplicatePlot({
   }, [residualTransfers]);
 
   const fitPath = makePolylinePath(tGrid, yFitGrid, toX, toY);
-  const refitPath = makePolylinePath(tGrid, replicate.curve, toX, toY);
+  const refitPath = replicate ? makePolylinePath(tGrid, replicate.curve, toX, toY) : '';
 
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="viz-svg">
@@ -271,33 +273,35 @@ export function BootstrapReplicatePlot({
             ))}
 
             {/* Vertical stems from fitted curve ŷ(t_m) to synthetic Gaussian draws y_m^(b) */}
-            {tTrain.map((t, i) => {
-              const cx = toX(t);
-              const yAnchor = toY(yHatTrain[i]!);
-              const yDraw = toY(replicate.yBoot[i]!);
-              return (
-                <g key={`stem-p-${i}`}>
-                  <line
-                    x1={cx}
-                    y1={yAnchor}
-                    x2={cx}
-                    y2={yDraw}
-                    stroke="#2563eb"
-                    strokeWidth={1.35}
-                    strokeOpacity={0.6}
-                  />
-                  <circle cx={cx} cy={yAnchor} r={1.8} fill="#0f766e" fillOpacity={0.75} />
-                  <circle
-                    cx={cx}
-                    cy={yDraw}
-                    r={3.2}
-                    fill="#2563eb"
-                    stroke="#ffffff"
-                    strokeWidth={0.8}
-                  />
-                </g>
-              );
-            })}
+            {replicate
+              ? tTrain.map((t, i) => {
+                  const cx = toX(t);
+                  const yAnchor = toY(yHatTrain[i]!);
+                  const yDraw = toY(replicate.yBoot[i]!);
+                  return (
+                    <g key={`stem-p-${i}`}>
+                      <line
+                        x1={cx}
+                        y1={yAnchor}
+                        x2={cx}
+                        y2={yDraw}
+                        stroke="#2563eb"
+                        strokeWidth={1.35}
+                        strokeOpacity={0.6}
+                      />
+                      <circle cx={cx} cy={yAnchor} r={1.8} fill="#0f766e" fillOpacity={0.75} />
+                      <circle
+                        cx={cx}
+                        cy={yDraw}
+                        r={3.2}
+                        fill="#2563eb"
+                        stroke="#ffffff"
+                        strokeWidth={0.8}
+                      />
+                    </g>
+                  );
+                })
+              : null}
           </>
         ) : null}
 
@@ -326,37 +330,40 @@ export function BootstrapReplicatePlot({
             })}
 
             {/* Resampled residual sticks pasted onto ŷ (blue, nudged +1.1px right for side-by-side clarity) */}
-            {tTrain.map((t, i) => {
-              const hlColor = highlightedRecipMap.get(i);
-              if (hlColor) return null; // rendered boldly in transfer layer below
-              const cx = toX(t) + 1.1;
-              const yA = toY(yHatTrain[i]!);
-              const yB = toY(replicate.yBoot[i]!);
-              return (
-                <g key={`boot-r-${i}`}>
-                  <line
-                    x1={cx}
-                    y1={yA}
-                    x2={cx}
-                    y2={yB}
-                    stroke="#2563eb"
-                    strokeWidth={1.35}
-                    strokeOpacity={0.62}
-                  />
-                  <circle
-                    cx={cx}
-                    cy={yB}
-                    r={3.1}
-                    fill="#2563eb"
-                    stroke="#ffffff"
-                    strokeWidth={0.75}
-                  />
-                </g>
-              );
-            })}
+            {replicate
+              ? tTrain.map((t, i) => {
+                  const hlColor = highlightedRecipMap.get(i);
+                  if (hlColor) return null; // rendered boldly in transfer layer below
+                  const cx = toX(t) + 1.1;
+                  const yA = toY(yHatTrain[i]!);
+                  const yB = toY(replicate.yBoot[i]!);
+                  return (
+                    <g key={`boot-r-${i}`}>
+                      <line
+                        x1={cx}
+                        y1={yA}
+                        x2={cx}
+                        y2={yB}
+                        stroke="#2563eb"
+                        strokeWidth={1.35}
+                        strokeOpacity={0.62}
+                      />
+                      <circle
+                        cx={cx}
+                        cy={yB}
+                        r={3.1}
+                        fill="#2563eb"
+                        stroke="#ffffff"
+                        strokeWidth={0.75}
+                      />
+                    </g>
+                  );
+                })
+              : null}
 
             {/* Featured donor -> recipient copied residual highlights + curved transfer arcs */}
-            {residualTransfers.map((tr, ti) => {
+            {replicate
+              ? residualTransfers.map((tr, ti) => {
               const dx = toX(tTrain[tr.donorIdx]!) - 1.1;
               const dBase = toY(yHatTrain[tr.donorIdx]!);
               const dTip = toY(yTrain[tr.donorIdx]!);
@@ -441,7 +448,8 @@ export function BootstrapReplicatePlot({
                   />
                 </g>
               );
-            })}
+            })
+              : null}
           </>
         ) : null}
 
@@ -449,9 +457,23 @@ export function BootstrapReplicatePlot({
         {kind === 'pairs' ? (
           <>
             {tTrain.map((t, i) => {
-              const c = replicate.drawCounts[i] ?? 0;
               const cx = toX(t);
               const cy = toY(yTrain[i]!);
+              if (!replicate) {
+                return (
+                  <circle
+                    key={`pair-orig-${i}`}
+                    cx={cx}
+                    cy={cy}
+                    r={3.1}
+                    fill="#94a3b8"
+                    fillOpacity={0.65}
+                    stroke="#ffffff"
+                    strokeWidth={0.75}
+                  />
+                );
+              }
+              const c = replicate.drawCounts[i] ?? 0;
               if (c === 0) {
                 return (
                   <circle
@@ -504,12 +526,38 @@ export function BootstrapReplicatePlot({
           strokeWidth={1.85}
           strokeDasharray="5 4"
         />
-        <path
-          d={refitPath}
-          fill="none"
-          stroke="#4f46e5"
-          strokeWidth={2.25}
-        />
+        {refitPath ? (
+          <path
+            d={refitPath}
+            fill="none"
+            stroke="#4f46e5"
+            strokeWidth={2.25}
+          />
+        ) : (
+          <g>
+            <rect
+              x={PAD.left + PW / 2 - 148}
+              y={PAD.top + PH / 2 - 14}
+              width={296}
+              height={28}
+              rx={6}
+              fill="#ffffff"
+              fillOpacity={0.9}
+              stroke="#cbd5e1"
+              strokeWidth={1}
+            />
+            <text
+              x={PAD.left + PW / 2}
+              y={PAD.top + PH / 2 + 4}
+              textAnchor="middle"
+              fontSize={10.5}
+              fill="#475569"
+              fontWeight={600}
+            >
+              Press ▶ Draw, Next b →, or +50 / +100 to sample replicates
+            </text>
+          </g>
+        )}
       </g>
 
       {/* Frame, ticks, and KaTeX serif axis labels */}

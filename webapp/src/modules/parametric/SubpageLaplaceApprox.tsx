@@ -7,6 +7,7 @@ import { CostLandscapePlot } from '../../components/views/CostLandscapePlot';
 import type {
   ArrowLayer,
   DraggableMarkerConfig,
+  MarginalCurvesConfig,
   PolylineLayer,
 } from '../../components/views/CostLandscapePlot';
 import { LineChartPlot } from '../../components/views/LineChartPlot';
@@ -31,6 +32,7 @@ import {
 } from '../../math';
 import type { Bounds } from '../../math';
 import { rationalModel } from '../../models/catalog';
+import { buildGaussianMarginal } from './marginalUtils';
 import type { ParametricSharedProps } from './SubpageFimCurvature';
 
 type LaplaceStep = 1 | 2 | 3 | 4;
@@ -298,12 +300,85 @@ export function SubpageLaplaceApprox({
       : []),
   ];
 
+  const marginalCurves = useMemo<MarginalCurvesConfig>(
+    () => ({
+      curvesX: [
+        {
+          id: 'prior',
+          points: buildGaussianMarginal(clampedMu0, priorStd, bounds[0]),
+          color: '#356ba3',
+          width: 1.45,
+          dashArray: '2 3',
+          opacity: 0.85,
+        },
+        {
+          id: 'fim',
+          points: buildGaussianMarginal(data.opt.theta[0], data.fim.marginalStd[0], bounds[0]),
+          color: '#db2777',
+          width: 1.65,
+          dashArray: '5 3',
+        },
+        {
+          id: 'laplace',
+          points: buildGaussianMarginal(
+            data.laplace.thetaMap[0],
+            data.laplace.marginalStd[0],
+            bounds[0],
+          ),
+          color: '#7c3aed',
+          width: 1.85,
+          fillOpacity: 0.15,
+        },
+      ],
+      curvesY: [
+        {
+          id: 'prior',
+          points: buildGaussianMarginal(clampedMu1, priorStd, bounds[1]),
+          color: '#356ba3',
+          width: 1.45,
+          dashArray: '2 3',
+          opacity: 0.85,
+        },
+        {
+          id: 'fim',
+          points: buildGaussianMarginal(data.opt.theta[1], data.fim.marginalStd[1], bounds[1]),
+          color: '#db2777',
+          width: 1.65,
+          dashArray: '5 3',
+        },
+        {
+          id: 'laplace',
+          points: buildGaussianMarginal(
+            data.laplace.thetaMap[1],
+            data.laplace.marginalStd[1],
+            bounds[1],
+          ),
+          color: '#7c3aed',
+          width: 1.85,
+          fillOpacity: 0.15,
+        },
+      ],
+      title: 'Marginals',
+      subtitle: 'peak = 1',
+    }),
+    [
+      clampedMu0,
+      clampedMu1,
+      priorStd,
+      bounds,
+      data.opt.theta,
+      data.fim.marginalStd,
+      data.laplace.thetaMap,
+      data.laplace.marginalStd,
+    ],
+  );
+
   return (
     <section className="subpage-frame">
       <div className="interactive-shell">
         <div className="interactive-main">
           {/* Top row: Guided Derivation + Metrics (left) & Prior Width Sweep (right) */}
-          <div className="m1-top-row">
+          <div className="m1-top-row is-m2">
             <div className="m1-narrative-card">
               <h2>1C · Laplace Approximation: Priors &amp; Local Bayesian Posterior</h2>
 
@@ -386,9 +461,9 @@ export function SubpageLaplaceApprox({
                 <MathFormula tex="1/\sqrt{\lambda_2+\sigma_0^{-2}}" /> drops immediately while the
                 stiff mode stays pinned to data until <MathFormula tex="\sigma_0" /> is very tight.
               </p>
-              <div className="viz-plot-host" style={{ minHeight: 110 }}>
+              <div className="viz-plot-host">
                 <LineChartPlot
-                  height={196}
+                  height={220}
                   xDomain={[0.15, 3.0]}
                   yDomain={[0, data.sweepYMax]}
                   xLabel="Prior std σ₀"
@@ -446,7 +521,7 @@ export function SubpageLaplaceApprox({
           </div>
 
           {/* Bottom row: Parameter Space (left) & Predictive Comparison (right) */}
-          <div className="ws-grid-2 m1-bottom-row">
+          <div className="ws-grid-2 m1-bottom-row is-tall">
             <figure className="viz-card">
               <div className="viz-card-head">
                 <span className="viz-caption">
@@ -455,8 +530,8 @@ export function SubpageLaplaceApprox({
               </div>
               <p className="viz-card-desc">
                 Drag the blue prior triangle <MathFormula tex="\boldsymbol{\mu}_0" /> anywhere on
-                the plot (or use sliders) to watch the purple Laplace MAP chase it along the sloppy
-                valley.
+                the plot to watch the purple Laplace ellipse and top/right 1-D marginals shift
+                between FIM and prior.
               </p>
               <div className="viz-plot-host">
                 <CostLandscapePlot
@@ -473,6 +548,7 @@ export function SubpageLaplaceApprox({
                   draggableMarker={draggablePriorMarker}
                   polylines={paramPolylines}
                   arrows={data.shiftArrows}
+                  marginalCurves={marginalCurves}
                 />
               </div>
               <div className="viz-legend">
@@ -512,6 +588,7 @@ export function SubpageLaplaceApprox({
               <div className="viz-plot-host">
                 <PredictionBandPlot
                   xDomain={model.inputDomain}
+                  height={374}
                   bands={[
                     {
                       t: data.mleBand.tEval,

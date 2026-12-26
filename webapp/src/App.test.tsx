@@ -2,17 +2,25 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { App } from './App';
 import { AppNav } from './components/layout/AppNav';
+import { ModelSelectorSidebar } from './components/common/ModelSelector';
 import { SubpageDeck } from './components/layout/SubpageDeck';
 import type { SubpageDefinition } from './components/layout/SubpageDeck';
 import { applyStoredThemeValue } from './components/layout/ThemeToggle';
 import { detectWebGLSupport } from './components/views/Manifold3DView';
 import { getDefaultParameterBounds, reparameterizeModel } from './math';
 import { linearModel, rationalModel, twoExponentialModel } from './models/catalog';
+import { ModuleFoundations } from './modules/foundations/ModuleFoundations';
+import { SubpageBootstrapEnsembles } from './modules/parametric/SubpageBootstrapEnsembles';
 import { SubpageComparison } from './modules/parametric/SubpageComparison';
+import { SubpageDeltaMethod } from './modules/parametric/SubpageDeltaMethod';
+import { SubpageFimCurvature } from './modules/parametric/SubpageFimCurvature';
+import { SubpageLaplaceApprox } from './modules/parametric/SubpageLaplaceApprox';
 import { SubpageMcmcEnsemble } from './modules/parametric/SubpageMcmcEnsemble';
 import { SubpageMcmcHmc } from './modules/parametric/SubpageMcmcHmc';
 import { SubpageMcmcMh } from './modules/parametric/SubpageMcmcMh';
 import { SubpageMcmcTempering } from './modules/parametric/SubpageMcmcTempering';
+import { SubpageParamProfile } from './modules/parametric/SubpageParamProfile';
+import { SubpagePredProfile } from './modules/parametric/SubpagePredProfile';
 import { ACTIVE_MODULES } from './modules/registry';
 import { formatLocationHash, parseLocationHash } from './state/hashRouting';
 import { useLabStore } from './state/useLabStore';
@@ -170,30 +178,98 @@ describe('Uncertainty Quantification Lab SSR & routing', () => {
     const mhHtml = renderToStaticMarkup(<SubpageMcmcMh {...makeProps(rationalModel)} />);
     expect(mhHtml).toContain('4A · Metropolis');
     expect(mhHtml).toContain('▶ Animate');
+    expect(mhHtml).toContain('Drag to move Gaussian prior mean');
     expect(mhHtml).not.toContain('NaN');
 
     const ensHtml = renderToStaticMarkup(<SubpageMcmcEnsemble {...makeProps(rationalModel)} />);
     expect(ensHtml).toContain('4B · Affine-Invariant');
     expect(ensHtml).toContain('▶ Animate');
+    expect(ensHtml).toContain('Drag to move Gaussian prior mean');
     expect(ensHtml).not.toContain('NaN');
 
     const hmcHtml = renderToStaticMarkup(<SubpageMcmcHmc {...makeProps(rationalModel)} />);
     expect(hmcHtml).toContain('4C · Hamiltonian Monte Carlo');
     expect(hmcHtml).toContain('▶ Animate');
+    expect(hmcHtml).toContain('Drag to move Gaussian prior mean');
     expect(hmcHtml).not.toContain('NaN');
 
     const ptHtml = renderToStaticMarkup(<SubpageMcmcTempering {...makeProps(twoExponentialModel)} />);
     expect(ptHtml).toContain('4D · Parallel Tempering');
     expect(ptHtml).toContain('▶ Animate');
+    expect(ptHtml).toContain('Drag to move Gaussian prior mean');
     expect(ptHtml).not.toContain('NaN');
+
+    for (const [Comp, expectedLabel] of [
+      [SubpageFimCurvature, 'Marginals'],
+      [SubpageDeltaMethod, 'Marginals'],
+      [SubpageLaplaceApprox, 'Marginals'],
+      [SubpageParamProfile, 'Rel. Profile'],
+      [SubpagePredProfile, 'Rel. Profile'],
+      [SubpageBootstrapEnsembles, '▶ Draw'],
+    ] as const) {
+      const partHtml = renderToStaticMarkup(<Comp {...makeProps(rationalModel)} />);
+      expect(partHtml).toContain(expectedLabel);
+      expect(partHtml).toContain('m1-top-row is-m2');
+      expect(partHtml).toContain('m1-bottom-row is-tall');
+      expect(partHtml).toContain('viewBox="0 0 540 420"');
+      expect(partHtml).not.toContain('NaN');
+    }
+    const bootHtml = renderToStaticMarkup(<SubpageBootstrapEnsembles {...makeProps(rationalModel)} />);
+    expect(bootHtml).toContain('is-fixed-play');
+    expect(bootHtml).toContain('Next b →');
+    expect(bootHtml).toContain('+50');
+    expect(bootHtml).toContain('+100');
+    expect(bootHtml).toContain('↺ Reset');
 
     for (const mdl of [linearModel, rationalModel, twoExponentialModel]) {
       const cmpHtml = renderToStaticMarkup(<SubpageComparison {...makeProps(mdl)} />);
       expect(cmpHtml).toContain('5 · Head-to-Head Parametric UQ Comparison');
+      expect(cmpHtml).toContain('m1-top-row is-m2');
+      expect(cmpHtml).toContain('m1-bottom-row is-tall');
       expect(cmpHtml).toContain('FIM / Delta');
       expect(cmpHtml).toContain('Profile');
+      expect(cmpHtml).toContain('Drag to move Gaussian prior mean');
+      expect(cmpHtml).toContain('Marginals');
+      expect(cmpHtml).toContain('peak = 1');
       expect(cmpHtml).toContain('stroke="#0f766e"');
+      expect(cmpHtml).toContain('stroke="#db2777"');
+      expect(cmpHtml).toContain('stroke="#7c3aed"');
+      expect(cmpHtml).toContain('stroke="#d97706"');
+      expect(cmpHtml).toContain('stroke="#2563eb"');
       expect(cmpHtml).not.toContain('NaN');
+    }
+
+    const lockedSidebarHtml = renderToStaticMarkup(
+      <ModelSelectorSidebar
+        model={reparameterizeModel(rationalModel, 'raw')}
+        parameterization="raw"
+        parameterBounds={getDefaultParameterBounds(rationalModel)}
+        sigmaScale={1.0}
+        disabled
+        onSelectModel={noop}
+        onSetParameterization={noop}
+        onSetParameterBound={noop}
+        onSetSigmaScale={noop}
+      />,
+    );
+    expect(lockedSidebarHtml).toContain('sidebar-card is-locked');
+    expect(lockedSidebarHtml).toContain('Locked');
+  });
+
+  it('keeps Module 1 Sections 1–4 aligned with shared top/bottom layout classes and 480×260 top-right SVGs', () => {
+    for (const subpage of [1, 2, 3, 4] as const) {
+      const html = renderToStaticMarkup(<ModuleFoundations forcedSubpage={subpage} />);
+      expect(html).toContain('class="m1-top-row"');
+      expect(html).toContain('class="viz-card-desc"');
+      expect(html).toContain('viewBox="0 0 480 260"');
+      expect(html).not.toContain('min-height:135px');
+      expect(html).not.toContain('min-height:110px');
+      if (subpage === 1) {
+        expect(html).toContain('ws-grid-3 m1-bottom-row');
+      } else {
+        expect(html).toContain('ws-grid-2 m1-bottom-row');
+      }
+      expect(html).not.toContain('NaN');
     }
   });
 });

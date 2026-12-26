@@ -369,25 +369,81 @@
   flex: 0 0 auto;
   display: grid;
   grid-template-columns: minmax(0, 1.32fr) minmax(300px, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 0.6rem;
   align-items: stretch;
-  height: clamp(248px, 31.5dvh, 290px);
+  height: clamp(264px, 33dvh, 304px);
 }
 
-.m1-top-row.is-mcmc {
-  height: clamp(282px, 35.5dvh, 336px);
+.m1-top-row.is-mcmc,
+.m1-top-row.is-m2 {
+  flex: 0 0 clamp(296px, 36dvh, 356px);
+  height: clamp(296px, 36dvh, 356px);
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .m1-top-row > .viz-card {
   height: 100%;
   min-height: 0;
+  overflow: hidden;
+}
+
+.m1-top-row .viz-card-head {
+  min-height: 1.56rem;
+}
+
+.m1-top-row.is-m2 .viz-card-head,
+.m1-top-row.is-mcmc .viz-card-head {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  height: 1.62rem;
+  min-height: 1.62rem;
+  overflow: hidden;
+}
+
+.m1-top-row.is-m2 .viz-caption,
+.m1-top-row.is-mcmc .viz-caption {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.m1-top-row.is-m2 .viz-card-head > :not(.viz-caption),
+.m1-top-row.is-mcmc .viz-card-head > :not(.viz-caption) {
+  flex-shrink: 0;
+}
+
+.m1-top-row .viz-card-desc {
+  min-height: 2.85em;
+}
+
+.m1-top-row.is-m2 .viz-card-desc,
+.m1-top-row.is-mcmc .viz-card-desc {
+  flex: 0 0 auto;
+  height: 2.85em;
+  min-height: 2.85em;
+  max-height: 2.85em;
+  overflow: hidden;
+}
+
+.m1-top-row .viz-plot-host {
+  min-height: 0;
 }
 
 .m1-top-row .viz-legend {
+  flex: 0 0 auto;
   flex-wrap: nowrap;
   gap: 0.2rem 0.56rem;
   font-size: 0.71rem;
+  height: 1.88rem;
+  min-height: 1.88rem;
   overflow-x: auto;
+}
+
+.m1-top-row:not(.is-m2):not(.is-mcmc) .viz-legend {
+  height: auto;
+  min-height: 2.0rem;
 }
 
 /* 4-row anchored layout: Title -> Step/Mode buttons -> Flexible equation+description -> Bottom-pinned metrics strip */
@@ -399,6 +455,7 @@
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   gap: 0.34rem;
+  min-width: 0;
   min-height: 0;
   height: 100%;
 }
@@ -463,43 +520,83 @@
   transition: opacity 160ms ease;
 }
 
-/* Compact bottom-row heights across Module 1 sections (matching Model Manifold Lab) */
-.ws-grid-3.m1-bottom-row {
-  flex: 0 0 auto;
-  height: clamp(270px, 39dvh, 360px);
-  align-items: stretch;
-}
-
+/* Unified bottom-row heights across Module 1 sections 1-4 (matching Model Manifold Lab) */
+.ws-grid-3.m1-bottom-row,
 .ws-grid-2.m1-bottom-row {
   flex: 0 0 auto;
   height: clamp(296px, 42dvh, 385px);
+  grid-template-rows: minmax(0, 1fr);
   align-items: stretch;
 }
 
-.ws-grid-2.m1-bottom-row.is-tall {
-  height: clamp(410px, 58dvh, 560px);
+.ws-grid-3.m1-bottom-row {
+  gap: 0.6rem;
 }
 
+.ws-grid-2.m1-bottom-row.is-tall {
+  flex: 1 1 0;
+  min-height: 360px;
+  max-height: 580px;
+  height: auto;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.ws-grid-3.m1-bottom-row .viz-card-head,
 .ws-grid-2.m1-bottom-row .viz-card-head {
-  min-height: 1.38rem;
+  min-height: 1.56rem;
+}
+
+.ws-grid-2.m1-bottom-row.is-tall .viz-card-head {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  height: 1.62rem;
+  min-height: 1.62rem;
+  overflow: hidden;
+}
+
+.ws-grid-2.m1-bottom-row.is-tall .viz-caption {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-grid-2.m1-bottom-row.is-tall .viz-card-head > :not(.viz-caption) {
+  flex-shrink: 0;
 }
 
 .ws-grid-2.m1-bottom-row .viz-card-desc {
-  min-height: 2.72em;
+  min-height: 2.85em;
+}
+
+.ws-grid-2.m1-bottom-row.is-tall .viz-card-desc {
+  flex: 0 0 auto;
+  height: 2.85em;
+  min-height: 2.85em;
+  max-height: 2.85em;
+  overflow: hidden;
+}
+
+.ws-grid-3.m1-bottom-row .viz-legend,
+.ws-grid-2.m1-bottom-row .viz-legend {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: 0.2rem 0.56rem;
+  font-size: 0.71rem;
+  height: 1.88rem;
+  min-height: 1.88rem;
+  overflow-x: auto;
 }
 
 .ws-grid-2.m1-bottom-row .viz-legend {
-  flex-wrap: nowrap;
   gap: 0.2rem 0.62rem;
-  font-size: 0.71rem;
-  min-height: 1.82rem;
-  overflow-x: auto;
 }
 
 .ws-grid-3.m1-bottom-row > .viz-card,
 .ws-grid-2.m1-bottom-row > .viz-card {
   height: 100%;
   min-height: 0;
+  overflow: hidden;
 }
 
 .ws-grid-3.m1-bottom-row .viz-plot-host,
@@ -508,28 +605,63 @@
 }
 
 @media (max-width: 980px) {
-  .m1-top-row {
+  .m1-top-row,
+  .m1-top-row.is-m2,
+  .m1-top-row.is-mcmc {
     grid-template-columns: 1fr;
+    grid-template-rows: auto;
+    flex: 0 0 auto;
     height: auto;
+  }
+  .m1-top-row.is-m2 .viz-card-head,
+  .m1-top-row.is-mcmc .viz-card-head,
+  .ws-grid-2.m1-bottom-row.is-tall .viz-card-head {
+    flex-wrap: wrap;
+    height: auto;
+  }
+  .m1-top-row.is-m2 .viz-caption,
+  .m1-top-row.is-mcmc .viz-caption,
+  .ws-grid-2.m1-bottom-row.is-tall .viz-caption {
+    white-space: normal;
+  }
+  .m1-top-row .viz-card-desc,
+  .m1-top-row.is-m2 .viz-card-desc,
+  .m1-top-row.is-mcmc .viz-card-desc {
+    height: auto;
+    min-height: 0;
+    max-height: none;
+  }
+  .m1-top-row .viz-plot-host,
+  .m1-top-row.is-m2 .viz-plot-host,
+  .m1-top-row.is-mcmc .viz-plot-host {
+    min-height: 190px;
   }
   .ws-grid-3.m1-bottom-row,
-  .ws-grid-2.m1-bottom-row {
+  .ws-grid-2.m1-bottom-row,
+  .ws-grid-2.m1-bottom-row.is-tall {
+    flex: 0 0 auto;
+    min-height: 0;
+    max-height: none;
     height: auto;
+    grid-template-rows: auto;
   }
+  .ws-grid-3.m1-bottom-row .viz-plot-host,
   .ws-grid-2.m1-bottom-row .viz-plot-host {
     min-height: 260px;
   }
   .ws-grid-2.m1-bottom-row.is-tall .viz-plot-host {
     min-height: 340px;
   }
-  .ws-grid-2.m1-bottom-row .viz-card-desc {
+  .ws-grid-2.m1-bottom-row .viz-card-desc,
+  .ws-grid-2.m1-bottom-row.is-tall .viz-card-desc {
+    height: auto;
     min-height: 0;
+    max-height: none;
   }
+  .m1-top-row .viz-legend,
+  .ws-grid-3.m1-bottom-row .viz-legend,
   .ws-grid-2.m1-bottom-row .viz-legend {
     flex-wrap: wrap;
-  }
-  .ws-grid-3.m1-bottom-row .viz-plot-host,
-  .ws-grid-2.m1-bottom-row .viz-plot-host {
-    min-height: 240px;
+    height: auto;
   }
 }

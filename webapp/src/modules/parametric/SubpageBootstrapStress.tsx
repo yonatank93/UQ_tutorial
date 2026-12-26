@@ -363,6 +363,7 @@ export function SubpageBootstrapStress({
         <PredictionBandPlot
           xDomain={baseModel.inputDomain}
           yDomain={data.sharedYDomain}
+          height={374}
           bands={[
             {
               t: res.tEval,
@@ -427,7 +428,7 @@ export function SubpageBootstrapStress({
       <div className="interactive-shell">
         <div className="interactive-main">
           {/* Top row: Regime Selector & Diagnosis (left) & 5-Method Scorecard Table (right) */}
-          <div className="m1-top-row">
+          <div className="m1-top-row is-m2">
             <div className="m1-narrative-card">
               <h2>3B · Stress-Testing Bootstrap Assumptions</h2>
 
@@ -535,7 +536,7 @@ export function SubpageBootstrapStress({
           </div>
 
           {/* Bottom row: Side-by-side comparison on IDENTICAL Y-axis (defaults to Parametric vs. Pairs) */}
-          <div className="ws-grid-2 m1-bottom-row">
+          <div className="ws-grid-2 m1-bottom-row is-tall">
             {renderPanel('left', leftKind, setLeftKind, leftRes, leftStat, leftMeta)}
             {renderPanel('right', rightKind, setRightKind, rightRes, rightStat, rightMeta)}
           </div>

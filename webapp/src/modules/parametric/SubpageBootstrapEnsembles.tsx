@@ -1,27 +1,35 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { LegendSwatch } from '../../components/common/LegendSwatch';
 import { MathFormula } from '../../components/common/MathFormula';
 import { ModelSelectorSidebar } from '../../components/common/ModelSelector';
 import { BootstrapReplicatePlot } from '../../components/views/BootstrapReplicatePlot';
 import { CostLandscapePlot } from '../../components/views/CostLandscapePlot';
-import type { PolylineLayer, ScatterLayer } from '../../components/views/CostLandscapePlot';
+import type {
+  MarginalHistogramConfig,
+  PolylineLayer,
+  ScatterLayer,
+} from '../../components/views/CostLandscapePlot';
 import { PredictionBandPlot } from '../../components/views/PredictionBandPlot';
 import {
   buildDefaultContourLevels,
   computeDeltaMethodBand,
   computeFimAnalysis,
   computeFimEllipse,
+  createBootstrapStream,
   extractContours,
   fimDeltaCostThreshold,
   findBestFit,
   makeBootstrapDataset,
   predict,
-  runBootstrap,
   sampleCostGrid,
 } from '../../math';
-import type { BootstrapKind } from '../../math';
+import type { BootstrapKind, BootstrapStream } from '../../math';
+import { SidebarLockBadge } from './PriorControls';
 import type { ParametricSharedProps } from './SubpageFimCurvature';
+
+const INITIAL_BOOTSTRAP_REPS = 50;
+const DRAW_INTERVAL_MS = 105;
 
 type BootStep = 1 | 2 | 3 | 4;
 
@@ -102,15 +110,14 @@ export function SubpageBootstrapEnsembles({
 }: ParametricSharedProps) {
   const [step, setStep] = useState<BootStep>(1);
   const [kind, setKind] = useState<BootstrapKind>('pairs');
-  const [nBoot, setNBoot] = useState(70);
   const [seed, setSeed] = useState(17);
-  const [repIdx, setRepIdx] = useState(69);
-  const [isAnimating, setIsAnimating] = useState(false);
-  const [hasCompletedDraw, setHasCompletedDraw] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [streamVersion, setStreamVersion] = useState(0);
+  const [inspectedIndex, setInspectedIndex] = useState<number | null>(null);
 
   const alpha = 1 - confidence;
 
-  // Stage 1 memo: dataset + landscape + FIM/Delta reference + full bootstrap ensemble
+  // Stage 1 memo: dataset + landscape + FIM/Delta reference (never recomputes while streaming replicates!)
   const baseData = useMemo(() => {
     const ds = makeBootstrapDataset(baseModel, 'well-specified', 24, sigmaScale, seed);
     const opt = findBestFit(model, ds.tTrain, ds.yTrain, ds.sigmaTrain, bounds);
@@ -124,20 +131,7 @@ export function SubpageBootstrapEnsembles({
     const yFitGrid = predict(model, opt.theta, ds.tGrid);
     const yHatTrain = predict(model, opt.theta, ds.tTrain);
 
-    const boot = runBootstrap(
-      model,
-      ds.tTrain,
-      ds.yTrain,
-      ds.sigmaTrain,
-      bounds,
-      kind,
-      nBoot,
-      ds.tGrid,
-      seed + 101,
-      alpha,
-    );
-
-    // Steady Y-domain across all replicates (including ±2σ parametric tube) so playback never bounces
+    // Steady Y-domain fixed to the dataset & ±2.4σ generative tube so playback & reset never bounce
     let yLo = Infinity;
     let yHi = -Infinity;
     const consider = (v: number) => {
@@ -149,15 +143,12 @@ export function SubpageBootstrapEnsembles({
     ds.yTrain.forEach(consider);
     ds.yTrueGrid.forEach(consider);
     yFitGrid.forEach((y) => {
-      consider(y - 2.1 * avgSig);
-      consider(y + 2.1 * avgSig);
+      consider(y - 2.4 * avgSig);
+      consider(y + 2.4 * avgSig);
     });
     deltaBand.confLower.forEach(consider);
     deltaBand.confUpper.forEach(consider);
-    boot.predCiLower.forEach(consider);
-    boot.predCiUpper.forEach(consider);
-    boot.replicates.slice(0, 24).forEach((r) => r.yBoot.forEach(consider));
-    const pad = Math.max(0.08 * (yHi - yLo), 0.05);
+    const pad = Math.max(0.1 * (yHi - yLo), 0.05);
     const ioYDomain: readonly [number, number] = [yLo - pad, yHi + pad];
 
     return {
@@ -171,88 +162,172 @@ export function SubpageBootstrapEnsembles({
       yFitGrid,
       yHatTrain,
       avgSig,
-      boot,
       ioYDomain,
     };
-  }, [baseModel, model, bounds, sigmaScale, confidence, kind, nBoot, seed, alpha]);
+  }, [baseModel, model, bounds, sigmaScale, confidence, seed]);
 
-  const totalReps = Math.max(1, baseData.boot.replicates.length);
-  const safeRepIdx = Math.min(totalReps - 1, Math.max(0, repIdx));
+  // Stateful unconstrained bootstrap stream (reset cleanly whenever dataset, model, bounds, or variant changes)
+  const streamConfig = useMemo(
+    () => ({
+      model,
+      observationPoints: baseData.ds.tTrain,
+      data: baseData.ds.yTrain,
+      sigma: baseData.ds.sigmaTrain,
+      bounds,
+      kind,
+      tEval: baseData.ds.tGrid,
+      seed: seed + 101,
+      thetaHat: baseData.opt.theta,
+      nHistBins: 24,
+    }),
+    [model, baseData.ds, bounds, kind, seed, baseData.opt.theta],
+  );
 
-  // Snap to full ensemble when switching model, variant, or seed
+  const streamRef = useRef<BootstrapStream | null>(null);
+  const configKeyRef = useRef<object | null>(null);
+
+  // Synchronous SSR-safe initialization pre-warmed to INITIAL_BOOTSTRAP_REPS
+  if (configKeyRef.current !== streamConfig || streamRef.current === null) {
+    const s = createBootstrapStream(streamConfig);
+    s.advance(INITIAL_BOOTSTRAP_REPS);
+    streamRef.current = s;
+    configKeyRef.current = streamConfig;
+  }
+
   useEffect(() => {
-    setIsAnimating(false);
-    setHasCompletedDraw(true);
-    setRepIdx(totalReps - 1);
-  }, [model.id, paramMode, kind, seed, totalReps]);
+    setIsPlaying(false);
+    setInspectedIndex(null);
+    setStreamVersion((v) => v + 1);
+  }, [streamConfig]);
 
-  // Smooth replicate-draw playback
+  // Unconstrained continuous replicate draw loop
   useEffect(() => {
-    if (!isAnimating) return undefined;
+    if (!isPlaying) return undefined;
     const timer = window.setInterval(() => {
-      setRepIdx((prev) => {
-        if (prev >= totalReps - 1) {
-          setIsAnimating(false);
-          setHasCompletedDraw(true);
-          return totalReps - 1;
-        }
-        return prev + 1;
-      });
-    }, 95);
+      const stream = streamRef.current;
+      if (!stream) return;
+      stream.advance(1);
+      setStreamVersion((v) => v + 1);
+    }, DRAW_INTERVAL_MS);
     return () => window.clearInterval(timer);
-  }, [isAnimating, totalReps]);
+  }, [isPlaying]);
 
-  const handleToggleAnimate = () => {
-    if (isAnimating) {
-      setIsAnimating(false);
-      return;
-    }
-    setHasCompletedDraw(false);
-    setRepIdx((prev) => (prev >= totalReps - 2 ? 0 : prev));
-    setIsAnimating(true);
+  const snap = useMemo(
+    () => {
+      void streamConfig;
+      void streamVersion;
+      return streamRef.current!.snapshot(alpha, 450);
+    },
+    [streamConfig, streamVersion, alpha],
+  );
+
+  const recent = snap.recentReplicates;
+  const activeRep = useMemo(() => {
+    if (recent.length === 0) return null;
+    if (inspectedIndex === null) return recent[recent.length - 1]!;
+    return recent.find((r) => r.index === inspectedIndex) ?? recent[recent.length - 1]!;
+  }, [recent, inspectedIndex]);
+
+  const handleTogglePlay = () => {
+    setIsPlaying((playing) => {
+      if (!playing) {
+        setInspectedIndex(null);
+        // If starting from 0 replicates, draw 1 immediately for instant visual feedback
+        if (streamRef.current && streamRef.current.count === 0) {
+          streamRef.current.advance(1);
+          setStreamVersion((v) => v + 1);
+        }
+      }
+      return !playing;
+    });
   };
 
-  const activeRep = baseData.boot.replicates[safeRepIdx]!;
-  const isProgressive = isAnimating || !hasCompletedDraw;
-  const visibleCount = isProgressive ? safeRepIdx + 1 : totalReps;
-  const visibleSamples = baseData.boot.samples.slice(0, visibleCount);
-  const visibleSpaghetti = baseData.boot.replicates
-    .slice(0, Math.min(visibleCount, 28))
-    .map((r) => r.curve);
+  const handleNextReplicate = () => {
+    setIsPlaying(false);
+    const stream = streamRef.current;
+    if (!stream) return;
+    // If inspecting an earlier buffered replicate, step forward through history; otherwise draw +1 new replicate
+    if (inspectedIndex !== null && recent.length > 0 && inspectedIndex < recent[recent.length - 1]!.index) {
+      setInspectedIndex(inspectedIndex + 1);
+      return;
+    }
+    stream.advance(1);
+    setInspectedIndex(null);
+    setStreamVersion((v) => v + 1);
+  };
 
-  const scatterLayers: ScatterLayer[] = [
-    {
-      points: visibleSamples,
-      color: '#0f766e',
-      radius: 2.7,
-      opacity: 0.62,
-    },
-  ];
+  const handleAddBatch = (nAdd: number) => {
+    const stream = streamRef.current;
+    if (!stream) return;
+    stream.advance(nAdd);
+    setInspectedIndex(null);
+    setStreamVersion((v) => v + 1);
+  };
+
+  const handleResetStream = () => {
+    setIsPlaying(false);
+    const stream = streamRef.current;
+    if (!stream) return;
+    stream.reset();
+    setInspectedIndex(null);
+    setStreamVersion((v) => v + 1);
+  };
+
+  const isLocked = isPlaying;
+
+  const scatterLayers: ScatterLayer[] =
+    snap.samples.length > 0
+      ? [
+          {
+            points: snap.samples,
+            color: '#0f766e',
+            radius: 2.6,
+            opacity: 0.58,
+          },
+        ]
+      : [];
 
   const paramPolylines: PolylineLayer[] =
     baseData.fimEllipse.length > 0
       ? [{ points: baseData.fimEllipse, color: '#db2777', width: 2.0, dashed: true }]
       : [];
 
+  const marginals = useMemo<MarginalHistogramConfig>(
+    () => ({
+      binsX: snap.binsX,
+      binsY: snap.binsY,
+      refGaussianX: [baseData.opt.theta[0], baseData.fim.marginalStd[0]],
+      refGaussianY: [baseData.opt.theta[1], baseData.fim.marginalStd[1]],
+      color: '#0f766e',
+      refColor: '#db2777',
+    }),
+    [snap.binsX, snap.binsY, baseData.opt.theta, baseData.fim.marginalStd],
+  );
+
   const activeStep = STEP_META[step];
   const p0Sym = model.parameters[0]?.symbol ?? 'θ₁';
   const p1Sym = model.parameters[1]?.symbol ?? 'θ₂';
 
   const meanBootWidth =
-    baseData.boot.predCiUpper.reduce((acc, hi, i) => acc + (hi - baseData.boot.predCiLower[i]!), 0) /
-    Math.max(baseData.boot.predCiUpper.length, 1);
+    snap.predCiUpper.length > 0
+      ? snap.predCiUpper.reduce((acc, hi, i) => acc + (hi - snap.predCiLower[i]!), 0) /
+        snap.predCiUpper.length
+      : NaN;
   const meanDeltaWidth =
     baseData.deltaBand.confUpper.reduce(
       (acc, hi, i) => acc + (hi - baseData.deltaBand.confLower[i]!),
       0,
     ) / Math.max(baseData.deltaBand.confUpper.length, 1);
 
+  const minInspectIdx = recent.length > 0 ? recent[0]!.index : 0;
+  const maxInspectIdx = recent.length > 0 ? recent[recent.length - 1]!.index : 0;
+
   return (
     <section className="subpage-frame">
       <div className="interactive-shell">
         <div className="interactive-main">
           {/* Top row: Guided Derivation + Metrics (left) & Single Replicate Resampling View (right) */}
-          <div className="m1-top-row">
+          <div className="m1-top-row is-m2">
             <div className="m1-narrative-card">
               <h2>3A · Bootstrap Ensembles: Parametric, Residual &amp; Pairs</h2>
 
@@ -272,9 +347,18 @@ export function SubpageBootstrapEnsembles({
                       className={step === s ? 'chip-btn is-accent' : 'chip-btn'}
                       onClick={() => {
                         setStep(s);
-                        if (s === 2) setKind('parametric');
-                        if (s === 3) setKind('residual');
-                        if (s === 4) setKind('pairs');
+                        if (s === 2 && kind !== 'parametric') {
+                          setIsPlaying(false);
+                          setKind('parametric');
+                        }
+                        if (s === 3 && kind !== 'residual') {
+                          setIsPlaying(false);
+                          setKind('residual');
+                        }
+                        if (s === 4 && kind !== 'pairs') {
+                          setIsPlaying(false);
+                          setKind('pairs');
+                        }
                       }}
                     >
                       {label}
@@ -290,26 +374,50 @@ export function SubpageBootstrapEnsembles({
                   </button>
                 </div>
 
-                <div className="chip-group" role="group" aria-label="Replicate playback">
+                <div className="chip-group" role="group" aria-label="Replicate streaming controls">
                   <button
                     type="button"
-                    className={isAnimating ? 'chip-btn is-accent' : 'chip-btn'}
-                    onClick={handleToggleAnimate}
-                    title="Animate drawing bootstrap replicates one by one"
+                    className={
+                      isPlaying
+                        ? 'chip-btn is-accent is-fixed-play'
+                        : 'chip-btn is-fixed-play'
+                    }
+                    onClick={handleTogglePlay}
+                    title="Stream unlimited bootstrap replicates live"
                   >
-                    {isAnimating ? '⏸ Pause Draw' : '▶ Draw Replicates'}
+                    {isPlaying ? '⏸ Pause' : '▶ Draw'}
                   </button>
                   <button
                     type="button"
                     className="chip-btn"
-                    onClick={() => {
-                      setIsAnimating(false);
-                      setHasCompletedDraw(false);
-                      setRepIdx((prev) => (prev + 1) % totalReps);
-                    }}
-                    title="Inspect the next single replicate"
+                    onClick={handleNextReplicate}
+                    title="Draw or step to the next single replicate"
                   >
                     Next b →
+                  </button>
+                  <button
+                    type="button"
+                    className="chip-btn"
+                    onClick={() => handleAddBatch(50)}
+                    title="Instantly draw +50 bootstrap replicates"
+                  >
+                    +50
+                  </button>
+                  <button
+                    type="button"
+                    className="chip-btn"
+                    onClick={() => handleAddBatch(100)}
+                    title="Instantly draw +100 bootstrap replicates"
+                  >
+                    +100
+                  </button>
+                  <button
+                    type="button"
+                    className="chip-btn"
+                    onClick={handleResetStream}
+                    title="Clear all drawn replicates back to B = 0"
+                  >
+                    ↺ Reset
                   </button>
                 </div>
               </div>
@@ -323,15 +431,19 @@ export function SubpageBootstrapEnsembles({
 
               <div className="metrics-strip">
                 <div className="metric-box">
-                  <span className="metric-label">Active Variant</span>
-                  <span className="metric-value">{KIND_LABELS[kind]}</span>
+                  <span className="metric-label">Replicates B</span>
+                  <span className="metric-value">
+                    {snap.count} · {KIND_LABELS[kind].split(' ')[0]}
+                  </span>
                 </div>
                 <div className="metric-box is-accent">
                   <span className="metric-label">
                     Boot σ({p0Sym}, {p1Sym})
                   </span>
                   <span className="metric-value">
-                    ({baseData.boot.paramStd[0].toFixed(2)}, {baseData.boot.paramStd[1].toFixed(2)})
+                    {Number.isFinite(snap.paramStd[0]) && Number.isFinite(snap.paramStd[1])
+                      ? `(${snap.paramStd[0].toFixed(2)}, ${snap.paramStd[1].toFixed(2)})`
+                      : '(—, —)'}
                   </span>
                 </div>
                 <div className="metric-box">
@@ -346,7 +458,8 @@ export function SubpageBootstrapEnsembles({
                 <div className="metric-box">
                   <span className="metric-label">Boot / Delta Width</span>
                   <span className="metric-value">
-                    {meanBootWidth.toFixed(3)} / {meanDeltaWidth.toFixed(3)}
+                    {Number.isFinite(meanBootWidth) ? meanBootWidth.toFixed(3) : '—'} /{' '}
+                    {meanDeltaWidth.toFixed(3)}
                   </span>
                 </div>
               </div>
@@ -356,18 +469,23 @@ export function SubpageBootstrapEnsembles({
             <figure className="viz-card">
               <div className="viz-card-head">
                 <span className="viz-caption">
-                  Single Replicate <MathFormula tex={`b = ${safeRepIdx + 1}/${totalReps}`} />:{' '}
-                  {KIND_LABELS[kind]} Resample <MathFormula tex="\mathcal{D}^{(b)}" /> → Refit
+                  Single Replicate{' '}
+                  {activeRep ? (
+                    <MathFormula tex={`b = ${activeRep.index}/${snap.count}`} />
+                  ) : (
+                    <MathFormula tex="B = 0" />
+                  )}
+                  : {KIND_LABELS[kind]} Resample <MathFormula tex="\mathcal{D}^{(b)}" /> → Refit
                 </span>
               </div>
               <p className="viz-card-desc">
                 {kind === 'pairs'
-                  ? 'Draws original (tₘ, yₘ) points with replacement: hollow gray = skipped (0×), larger blue w/ halo = drawn 2×–3×, then refits (indigo).'
+                  ? 'Draws (tₘ, yₘ) with replacement: hollow gray = skipped (0×), larger blue w/ halo = 2×–3×, then refits (indigo).'
                   : kind === 'residual'
-                    ? 'Copies real observed residual sticks (gray) and pastes them onto ŷ (blue); amber & rose arcs spotlight two copied donor → recipient residuals.'
-                    : 'Spawns fresh Gaussian draws vertically off the fitted curve ŷ inside the shaded ±1.96σ bell-curve tube (blue stems), then refits (indigo).'}
+                    ? 'Copies observed residual sticks (gray) onto ŷ (blue); amber & rose arcs spotlight two donor → recipient transfers.'
+                    : 'Spawns Gaussian draws vertically off ŷ inside the ±1.96σ bell-curve tube (blue stems), then refits (indigo).'}
               </p>
-              <div className="viz-plot-host" style={{ minHeight: 110 }}>
+              <div className="viz-plot-host">
                 <BootstrapReplicatePlot
                   kind={kind}
                   xDomain={baseModel.inputDomain}
@@ -436,17 +554,18 @@ export function SubpageBootstrapEnsembles({
           </div>
 
           {/* Bottom row: Parameter Space Cloud (left) & Prediction Space Spaghetti Band (right) */}
-          <div className="ws-grid-2 m1-bottom-row">
+          <div className="ws-grid-2 m1-bottom-row is-tall">
             <figure className="viz-card">
               <div className="viz-card-head">
                 <span className="viz-caption">
-                  Parameter Space: Bootstrap Refit Cloud ({visibleCount}/{totalReps}) vs. 1A FIM
+                  Parameter Space: Bootstrap Refit Cloud (<MathFormula tex={`B=${snap.count}`} />)
+                  vs. 1A FIM
                 </span>
               </div>
               <p className="viz-card-desc">
                 Each teal dot is one refit <MathFormula tex="\hat{\boldsymbol{\theta}}^{(b)}" />{' '}
-                (active <MathFormula tex="b" /> in indigo); notice how the cloud tracks curved
-                valleys beyond the dashed pink 1A FIM ellipse.
+                (active <MathFormula tex="b" /> in indigo); top &amp; right histograms accumulate
+                live against the dashed pink 1A FIM Gaussian.
               </p>
               <div className="viz-plot-host">
                 <CostLandscapePlot
@@ -459,7 +578,8 @@ export function SubpageBootstrapEnsembles({
                   showFold={Boolean(model.exchangeSymmetric)}
                   scatterLayers={scatterLayers}
                   polylines={paramPolylines}
-                  highlightPoint={activeRep.theta}
+                  marginals={marginals}
+                  highlightPoint={activeRep?.theta ?? null}
                 />
               </div>
               <div className="viz-legend">
@@ -486,25 +606,30 @@ export function SubpageBootstrapEnsembles({
                 </span>
               </div>
               <p className="viz-card-desc">
-                Pointwise empirical quantiles of the refitted curves weave the teal epistemic band,
-                compared against dashed pink 1B Delta bounds and the dashed true curve.
+                Pointwise empirical quantiles weave the teal epistemic band vs. dashed pink 1B Delta
+                bounds and the true curve.
               </p>
               <div className="viz-plot-host">
                 <PredictionBandPlot
                   xDomain={baseModel.inputDomain}
                   yDomain={baseData.ioYDomain}
-                  bands={[
-                    {
-                      t: baseData.boot.tEval,
-                      lower: baseData.boot.predCiLower,
-                      upper: baseData.boot.predCiUpper,
-                      color: '#0f766e',
-                      opacity: 0.24,
-                    },
-                  ]}
+                  height={374}
+                  bands={
+                    snap.predCiLower.length > 0
+                      ? [
+                          {
+                            t: baseData.ds.tGrid,
+                            lower: snap.predCiLower,
+                            upper: snap.predCiUpper,
+                            color: '#0f766e',
+                            opacity: 0.24,
+                          },
+                        ]
+                      : []
+                  }
                   curves={[
-                    ...visibleSpaghetti.map((yVals) => ({
-                      t: baseData.boot.tEval,
+                    ...snap.spaghettiCurves.map((yVals) => ({
+                      t: baseData.ds.tGrid,
                       y: yVals,
                       color: '#0f766e',
                       width: 0.85,
@@ -531,12 +656,16 @@ export function SubpageBootstrapEnsembles({
                       width: 1.8,
                       dashed: true,
                     },
-                    {
-                      t: baseData.boot.tEval,
-                      y: activeRep.curve,
-                      color: '#4f46e5',
-                      width: 2.1,
-                    },
+                    ...(activeRep
+                      ? [
+                          {
+                            t: baseData.ds.tGrid,
+                            y: activeRep.curve,
+                            color: '#4f46e5',
+                            width: 2.1,
+                          },
+                        ]
+                      : []),
                   ]}
                   points={[
                     {
@@ -577,6 +706,7 @@ export function SubpageBootstrapEnsembles({
             parameterization={paramMode}
             parameterBounds={bounds}
             sigmaScale={sigmaScale}
+            disabled={isLocked}
             onSelectModel={onSelectModel}
             onSetParameterization={onSetParameterization}
             onSetParameterBound={onSetParameterBound}
@@ -586,26 +716,29 @@ export function SubpageBootstrapEnsembles({
               onResetAll();
               setStep(1);
               setKind('pairs');
-              setNBoot(70);
               setSeed(17);
-              setIsAnimating(false);
-              setHasCompletedDraw(true);
+              setIsPlaying(false);
+              setInspectedIndex(null);
             }}
             selectId="m2-boot-model"
           />
 
-          <div className="sidebar-card">
+          <div className={isLocked ? 'sidebar-card is-locked' : 'sidebar-card'}>
             <div className="sidebar-card-title">
               <span>Bootstrap Controls</span>
-              <button
-                type="button"
-                className="chip-btn"
-                style={{ textTransform: 'none', whiteSpace: 'nowrap' }}
-                onClick={() => setSeed((s) => s + 13)}
-                title="Draw a fresh dataset and bootstrap ensemble"
-              >
-                Resample
-              </button>
+              {isLocked ? (
+                <SidebarLockBadge />
+              ) : (
+                <button
+                  type="button"
+                  className="chip-btn"
+                  style={{ textTransform: 'none', whiteSpace: 'nowrap' }}
+                  onClick={() => setSeed((s) => s + 13)}
+                  title="Draw a fresh dataset and bootstrap ensemble"
+                >
+                  Resample
+                </button>
+              )}
             </div>
 
             <div className="toggle-row">
@@ -616,6 +749,7 @@ export function SubpageBootstrapEnsembles({
                     key={k}
                     type="button"
                     className={kind === k ? 'chip-btn is-accent' : 'chip-btn'}
+                    disabled={isLocked}
                     onClick={() => setKind(k)}
                   >
                     {k === 'parametric' ? 'Param.' : k === 'residual' ? 'Resid.' : 'Pairs'}
@@ -632,6 +766,7 @@ export function SubpageBootstrapEnsembles({
                     key={lvl}
                     type="button"
                     className={confidence === lvl ? 'chip-btn is-accent' : 'chip-btn'}
+                    disabled={isLocked}
                     onClick={() => onSetConfidence(lvl)}
                   >
                     {Math.round(lvl * 100)}%
@@ -642,37 +777,19 @@ export function SubpageBootstrapEnsembles({
 
             <label className="slider-row">
               <span>
-                Replicates <MathFormula tex="B" />
-              </span>
-              <input
-                type="range"
-                min={30}
-                max={120}
-                step={10}
-                value={nBoot}
-                onChange={(e) => setNBoot(Number(e.target.value))}
-              />
-              <span className="slider-val">{nBoot}</span>
-            </label>
-
-            <label className="slider-row">
-              <span>
                 Inspect <MathFormula tex="b" />
               </span>
               <input
                 type="range"
-                min={0}
-                max={totalReps - 1}
+                min={minInspectIdx}
+                max={Math.max(minInspectIdx, maxInspectIdx)}
                 step={1}
-                value={safeRepIdx}
-                onChange={(e) => {
-                  setIsAnimating(false);
-                  setHasCompletedDraw(false);
-                  setRepIdx(Number(e.target.value));
-                }}
+                value={activeRep ? activeRep.index : minInspectIdx}
+                disabled={isLocked || recent.length <= 1}
+                onChange={(e) => setInspectedIndex(Number(e.target.value))}
               />
               <span className="slider-val">
-                {safeRepIdx + 1}/{totalReps}
+                {activeRep ? `${activeRep.index}/${snap.count}` : '0/0'}
               </span>
             </label>
           </div>

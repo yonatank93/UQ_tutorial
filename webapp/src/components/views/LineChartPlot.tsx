@@ -30,7 +30,7 @@ export interface LineChartPlotProps {
   readonly height?: number;
 }
 
-const W = 440;
+const W = 480;
 const PAD = { left: 48, right: 16, top: 14, bottom: 36 };
 
 export function LineChartPlot({

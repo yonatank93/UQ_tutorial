@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { LegendSwatch } from '../../components/common/LegendSwatch';
 import { MathFormula } from '../../components/common/MathFormula';
@@ -7,6 +7,7 @@ import { easeInOutCubic, lerpPt, useRafLoop } from '../../components/common/useR
 import { CostLandscapePlot } from '../../components/views/CostLandscapePlot';
 import type {
   ArrowLayer,
+  DraggableMarkerConfig,
   MarginalHistogramConfig,
   PolylineLayer,
   RingMarker,
@@ -27,6 +28,13 @@ import {
   samplePosteriorCostGrid,
 } from '../../math';
 import type { McmcStream } from '../../math';
+import {
+  PriorControls,
+  SidebarLockBadge,
+  buildPriorCircle,
+  clampPriorMean,
+  defaultPriorMeanForModel,
+} from './PriorControls';
 import type { ParametricSharedProps } from './SubpageFimCurvature';
 
 type MhStep = 1 | 2 | 3 | 4;
@@ -136,6 +144,12 @@ export function SubpageMcmcMh({
   const [diagTab, setDiagTab] = useState<DiagTab>('trace');
   const [stepScale, setStepScale] = useState(0.16);
   const [priorStd, setPriorStd] = useState(1.5);
+  const [priorMu0, setPriorMu0] = useState(
+    () => defaultPriorMeanForModel(baseModel.id, paramMode, bounds)[0],
+  );
+  const [priorMu1, setPriorMu1] = useState(
+    () => defaultPriorMeanForModel(baseModel.id, paramMode, bounds)[1],
+  );
   const [seed, setSeed] = useState(17);
 
   // Unlimited live streaming animation state
@@ -145,17 +159,24 @@ export function SubpageMcmcMh({
   const [streamVersion, setStreamVersion] = useState(0);
   const [diagVersion, setDiagVersion] = useState(0);
 
+  // Reset prior center cleanly whenever model or parameterization scale switches
+  useEffect(() => {
+    const [d0, d1] = defaultPriorMeanForModel(baseModel.id, paramMode, bounds);
+    setPriorMu0(d0);
+    setPriorMu1(d1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baseModel.id, paramMode]);
+
+  const [clampedMu0, clampedMu1] = clampPriorMean([priorMu0, priorMu1], bounds);
+  const isLocked = isPlaying;
+
   const obsT = model.defaultObservationPoints;
   const obsData = model.defaultData;
   const sigma = useMemo(() => model.defaultSigma.map((s) => s * sigmaScale), [model, sigmaScale]);
 
   // Static landscape + 1C Laplace reference
   const landscape = useMemo(() => {
-    const [bx, by] = bounds;
-    const priorMean: [number, number] =
-      paramMode === 'log'
-        ? [0, 0]
-        : [0.5 * (bx[0] + bx[1]), 0.5 * (by[0] + by[1])];
+    const priorMean: [number, number] = [clampedMu0, clampedMu1];
 
     const mle = findBestFit(model, obsT, obsData, sigma, bounds);
     const lap = computeLaplaceApproximation(
@@ -181,6 +202,7 @@ export function SubpageMcmcMh({
     const contours = extractContours(postGrid, buildDefaultContourLevels(postGrid, 7));
     const dc = fimDeltaCostThreshold(confidence, 2);
     const lapEllipse = computeFimEllipse(lap.thetaMap, lap.posteriorPrecision, dc, 120);
+    const priorCircle = buildPriorCircle(priorMean, priorStd, 84);
 
     const [domLo, domHi] = baseModel.inputDomain;
     const tGrid = Array.from({ length: 84 }, (_, i) => domLo + ((domHi - domLo) * i) / 83);
@@ -194,8 +216,26 @@ export function SubpageMcmcMh({
       confidence,
     );
 
-    return { priorMean, lap, postGrid, contours, lapEllipse, tGrid, lapBand };
-  }, [baseModel, model, paramMode, bounds, obsT, obsData, sigma, priorStd, confidence]);
+    return { mle, priorMean, priorCircle, lap, postGrid, contours, lapEllipse, tGrid, lapBand };
+  }, [baseModel, model, bounds, obsT, obsData, sigma, clampedMu0, clampedMu1, priorStd, confidence]);
+
+  const handleDragPriorMean = useCallback((nextPt: readonly [number, number]) => {
+    setPriorMu0(Number(nextPt[0].toFixed(2)));
+    setPriorMu1(Number(nextPt[1].toFixed(2)));
+  }, []);
+
+  const draggablePriorMarker = useMemo<DraggableMarkerConfig>(
+    () => ({
+      pt: [clampedMu0, clampedMu1],
+      color: '#356ba3',
+      shape: 'triangle',
+      allowCanvasDrag: true,
+      disabled: isLocked,
+      ariaLabel: 'Drag to move Gaussian prior mean μ₀',
+      onChange: handleDragPriorMean,
+    }),
+    [clampedMu0, clampedMu1, isLocked, handleDragPriorMean],
+  );
 
   // Build fresh stateful MH stream whenever model/config changes, pre-warmed to INITIAL_WARMUP_STEPS
   const streamConfig = useMemo(
@@ -406,7 +446,9 @@ export function SubpageMcmcMh({
     },
   ];
 
-  const polylines: PolylineLayer[] = [];
+  const polylines: PolylineLayer[] = [
+    { points: landscape.priorCircle, color: '#356ba3', width: 1.45, dashArray: '2 3', opacity: 0.8 },
+  ];
   if (landscape.lapEllipse.length > 0) {
     polylines.push({ points: landscape.lapEllipse, color: '#db2777', width: 1.95, dashed: true });
   }
@@ -494,7 +536,7 @@ export function SubpageMcmcMh({
       <div className="interactive-shell">
         <div className="interactive-main">
           {/* Top Row: Guided Derivation + Live Metrics (left) & Live Trace / ACF (right) */}
-          <div className="m1-top-row is-mcmc">
+          <div className="m1-top-row is-m2">
             <div className="m1-narrative-card">
               <h2>4A · Metropolis–Hastings (Random-Walk MCMC) &amp; Diagnostics</h2>
 
@@ -667,10 +709,10 @@ export function SubpageMcmcMh({
                   ? 'Updates live as new samples arrive; shaded rose marks MSER burn-in discarded before ESS & R̂ᵖ.'
                   : 'Updates live as the chain grows; slow decay slashes Effective Sample Size (ESS = N / τ_int).'}
               </p>
-              <div className="viz-plot-host" style={{ minHeight: 110 }}>
+              <div className="viz-plot-host">
                 {diagTab === 'trace' ? (
                   <LineChartPlot
-                    height={216}
+                    height={220}
                     xLabel="MCMC Step t"
                     yLabel={p0Sym}
                     xDomain={[0, Math.max(20, liveVisual.stepCount)]}
@@ -701,7 +743,7 @@ export function SubpageMcmcMh({
                   />
                 ) : (
                   <LineChartPlot
-                    height={216}
+                    height={220}
                     xLabel="Lag τ (steps)"
                     yLabel="ACF c(τ)"
                     yDomain={[-0.25, 1.05]}
@@ -766,7 +808,8 @@ export function SubpageMcmcMh({
             <figure className="viz-card">
               <div className="viz-card-head">
                 <span className="viz-caption">
-                  Parameter Space &amp; Live Marginals ({liveVisual.totalDraws} draws)
+                  Posterior Surface <MathFormula tex="U(\boldsymbol{\theta})" /> &amp; Live
+                  Marginals ({liveVisual.totalDraws} draws)
                 </span>
                 {activeMove ? (
                   <span
@@ -790,8 +833,10 @@ export function SubpageMcmcMh({
                 ) : null}
               </div>
               <p className="viz-card-desc">
-                Top &amp; right strips show empirical marginal histograms (teal) converging against
-                dashed pink 1C Laplace Gaussians as the chain streams.
+                Background shows negative log-posterior{' '}
+                <MathFormula tex="U(\boldsymbol{\theta}) = L(\boldsymbol{\theta}) + \text{prior}" />{' '}
+                (drag blue <MathFormula tex="\boldsymbol{\mu}_0" /> when paused); top &amp; right
+                marginals converge vs. dashed pink Laplace.
               </p>
               <div className="viz-plot-host">
                 <CostLandscapePlot
@@ -808,25 +853,31 @@ export function SubpageMcmcMh({
                   ringMarkers={ringMarkers}
                   marginals={marginals}
                   secondaryMarkers={secondaryMarkers}
+                  draggableMarker={draggablePriorMarker}
                   highlightPoint={currentWalkerPos}
                 />
               </div>
               <div className="viz-legend">
                 <span className="viz-legend-item">
                   <span className="swatch-dot" style={{ background: '#0f766e' }} />
-                  Samples &amp; marginals
+                  Samples
                 </span>
                 <span className="viz-legend-item">
                   <LegendSwatch kind="dashed" color="#334155" />
-                  <MathFormula tex="2\sigma_{\mathrm{prop}}" /> ball
+                  <MathFormula tex="2\sigma_{\mathrm{prop}}" />
                 </span>
                 <span className="viz-legend-item">
                   <LegendSwatch kind="arrow" color="#059669" />
-                  Accept / <LegendSwatch kind="arrow" color="#e11d48" /> Reject
+                  Acc. / <LegendSwatch kind="arrow" color="#e11d48" /> Rej.
                 </span>
                 <span className="viz-legend-item">
                   <LegendSwatch kind="dashed" color="#db2777" />
-                  1C Laplace
+                  Laplace
+                </span>
+                <span className="viz-legend-item">
+                  <span className="swatch-triangle" style={{ borderBottomColor: '#356ba3' }} />
+                  <LegendSwatch kind="dotted" color="#356ba3" />
+                  Prior (<MathFormula tex="1\sigma" />)
                 </span>
               </div>
             </figure>
@@ -838,14 +889,14 @@ export function SubpageMcmcMh({
                 </span>
               </div>
               <p className="viz-card-desc">
-                Exact MCMC parameter draws push forward into an asymmetric teal epistemic band,
-                updating live against dashed pink 1C Laplace bounds and the gliding walker curve.
+                MCMC parameter draws form an asymmetric teal epistemic band vs. dashed pink 1C
+                Laplace bounds and the live walker curve.
               </p>
               <div className="viz-plot-host">
                 <PredictionBandPlot
                   xDomain={baseModel.inputDomain}
                   yDomain={ioYDomain}
-                  height={388}
+                  height={374}
                   bands={
                     postBand.lower.length > 0
                       ? [
@@ -926,6 +977,7 @@ export function SubpageMcmcMh({
             parameterization={paramMode}
             parameterBounds={bounds}
             sigmaScale={sigmaScale}
+            disabled={isLocked}
             onSelectModel={onSelectModel}
             onSetParameterization={onSetParameterization}
             onSetParameterBound={onSetParameterBound}
@@ -937,6 +989,9 @@ export function SubpageMcmcMh({
               setDiagTab('trace');
               setStepScale(0.16);
               setPriorStd(1.5);
+              const [d0, d1] = defaultPriorMeanForModel('rational', 'raw', bounds);
+              setPriorMu0(d0);
+              setPriorMu1(d1);
               setSeed(17);
               setSpeed(1.0);
               setIsPlaying(false);
@@ -944,100 +999,115 @@ export function SubpageMcmcMh({
             selectId="m2-mh-model"
           />
 
-          <div className="sidebar-card">
+          <div className={isLocked ? 'sidebar-card is-locked' : 'sidebar-card'}>
             <div className="sidebar-card-title">
               <span>MH Sampler Controls</span>
-              <button
-                type="button"
-                className="chip-btn"
-                style={{ textTransform: 'none', whiteSpace: 'nowrap' }}
-                onClick={() => setSeed((s) => s + 13)}
-                title="Re-run Metropolis–Hastings with a fresh random stream"
-              >
-                Resample
-              </button>
+              {isLocked ? (
+                <SidebarLockBadge />
+              ) : (
+                <button
+                  type="button"
+                  className="chip-btn"
+                  style={{ textTransform: 'none', whiteSpace: 'nowrap' }}
+                  onClick={() => setSeed((s) => s + 13)}
+                  title="Re-run Metropolis–Hastings with a fresh random stream"
+                >
+                  Resample
+                </button>
+              )}
             </div>
 
-            <div className="toggle-row">
-              <span>Step Preset</span>
-              <div className="chip-group">
-                {(
-                  [
-                    [0.025, 'Small'],
-                    [0.16, 'Tuned'],
-                    [0.95, 'Large'],
-                  ] as const
-                ).map(([val, lbl]) => (
-                  <button
-                    key={lbl}
-                    type="button"
-                    className={Math.abs(stepScale - val) < 0.01 ? 'chip-btn is-accent' : 'chip-btn'}
-                    onClick={() => setStepScale(val)}
-                  >
-                    {lbl}
-                  </button>
-                ))}
+            <div className={isLocked ? 'sidebar-lock-group is-locked' : 'sidebar-lock-group'}>
+              <div className="toggle-row">
+                <span>Step Preset</span>
+                <div className="chip-group">
+                  {(
+                    [
+                      [0.025, 'Small'],
+                      [0.16, 'Tuned'],
+                      [0.95, 'Large'],
+                    ] as const
+                  ).map(([val, lbl]) => (
+                    <button
+                      key={lbl}
+                      type="button"
+                      className={
+                        Math.abs(stepScale - val) < 0.01 ? 'chip-btn is-accent' : 'chip-btn'
+                      }
+                      disabled={isLocked}
+                      onClick={() => setStepScale(val)}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <label className={isLocked ? 'slider-row is-disabled' : 'slider-row'}>
+                <span>
+                  Step <MathFormula tex="\sigma_{\mathrm{prop}}" />
+                </span>
+                <input
+                  type="range"
+                  min={0.02}
+                  max={1.1}
+                  step={0.01}
+                  disabled={isLocked}
+                  value={stepScale}
+                  onChange={(e) => setStepScale(Number(e.target.value))}
+                />
+                <span className="slider-val">{stepScale.toFixed(2)}</span>
+              </label>
+
+              <PriorControls
+                bounds={bounds}
+                priorStd={priorStd}
+                priorMu0={clampedMu0}
+                priorMu1={clampedMu1}
+                onSetPriorStd={setPriorStd}
+                onSetPriorMu0={setPriorMu0}
+                onSetPriorMu1={setPriorMu1}
+                onPinToBestFit={() => {
+                  setPriorMu0(Number(landscape.mle.theta[0].toFixed(2)));
+                  setPriorMu1(Number(landscape.mle.theta[1].toFixed(2)));
+                }}
+                minSigma={0.35}
+                maxSigma={3.0}
+                disabled={isLocked}
+              />
+
+              <div className="toggle-row">
+                <span>Confidence</span>
+                <div className="chip-group">
+                  {[0.68, 0.9, 0.95].map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      className={confidence === lvl ? 'chip-btn is-accent' : 'chip-btn'}
+                      disabled={isLocked}
+                      onClick={() => onSetConfidence(lvl)}
+                    >
+                      {Math.round(lvl * 100)}%
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
-            <label className="slider-row">
-              <span>
-                Step <MathFormula tex="\sigma_{\mathrm{prop}}" />
-              </span>
-              <input
-                type="range"
-                min={0.02}
-                max={1.1}
-                step={0.01}
-                value={stepScale}
-                onChange={(e) => setStepScale(Number(e.target.value))}
-              />
-              <span className="slider-val">{stepScale.toFixed(2)}</span>
-            </label>
-
-            <label className="slider-row">
-              <span>
-                Prior <MathFormula tex="\sigma_0" />
-              </span>
-              <input
-                type="range"
-                min={0.35}
-                max={3.0}
-                step={0.05}
-                value={priorStd}
-                onChange={(e) => setPriorStd(Number(e.target.value))}
-              />
-              <span className="slider-val">{priorStd.toFixed(2)}</span>
-            </label>
-
-            <div className="toggle-row">
-              <span>Confidence</span>
-              <div className="chip-group">
-                {[0.68, 0.9, 0.95].map((lvl) => (
-                  <button
-                    key={lvl}
-                    type="button"
-                    className={confidence === lvl ? 'chip-btn is-accent' : 'chip-btn'}
-                    onClick={() => onSetConfidence(lvl)}
-                  >
-                    {Math.round(lvl * 100)}%
-                  </button>
-                ))}
-              </div>
+            <div className="sidebar-subdivider">
+              <label className="slider-row">
+                <span>Speed</span>
+                <input
+                  type="range"
+                  min={0.5}
+                  max={15}
+                  step={0.5}
+                  value={speed}
+                  onChange={(e) => setSpeed(Number(e.target.value))}
+                />
+                <span className="slider-val">{speed.toFixed(1)}×</span>
+              </label>
             </div>
-
-            <label className="slider-row">
-              <span>Speed</span>
-              <input
-                type="range"
-                min={0.5}
-                max={15}
-                step={0.5}
-                value={speed}
-                onChange={(e) => setSpeed(Number(e.target.value))}
-              />
-              <span className="slider-val">{speed.toFixed(1)}×</span>
-            </label>
           </div>
         </aside>
       </div>

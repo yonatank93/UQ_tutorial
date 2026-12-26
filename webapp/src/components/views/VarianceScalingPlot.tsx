@@ -9,7 +9,7 @@ export interface VarianceScalingPlotProps {
 
 const W = 480;
 const H = 260;
-const PAD = { left: 52, right: 16, top: 14, bottom: 36 };
+const PAD = { left: 50, right: 16, top: 14, bottom: 36 };
 const PW = W - PAD.left - PAD.right;
 const PH = H - PAD.top - PAD.bottom;
 
