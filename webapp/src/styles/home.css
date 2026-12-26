@@ -39,6 +39,21 @@
   color: var(--muted);
 }
 
+.home-note a {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--accent-border);
+  text-underline-offset: 0.16em;
+  transition: color 120ms ease, text-decoration-color 120ms ease;
+}
+
+.home-note a:hover,
+.home-note a:focus-visible {
+  color: var(--accent-strong);
+  text-decoration-color: var(--accent-strong);
+}
+
 .home-modules {
   padding: 1.75rem 0 1.85rem;
   border-bottom: 1px solid var(--border);

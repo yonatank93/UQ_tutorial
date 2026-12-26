@@ -155,8 +155,23 @@ export function HomeModule({ onOpenModule }: HomeModuleProps) {
         </p>
         <p className="home-note">
           An interactive teaching lab built on the same canonical models and information-geometry
-          perspective as <em>Model Manifold Lab</em>—exploring uncertainty propagation, sources of
-          uncertainty, and modern uncertainty quantification methods.
+          perspective as{' '}
+          <a
+            href="https://yonatank93.github.io/model-manifold-lab/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <em>Model Manifold Lab</em>
+          </a>
+          —paired with companion Python notebooks and source code in{' '}
+          <a
+            href="https://github.com/yonatank93/UQ_tutorial"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <code>UQ_tutorial</code>
+          </a>
+          .
         </p>
       </section>
 
@@ -196,8 +211,9 @@ export function HomeModule({ onOpenModule }: HomeModuleProps) {
             <span className="module-progress-badge">In Progress</span>
             <p>
               <strong>Future modules in progress:</strong> Additional interactive modules covering
-              parametric, resampling, Bayesian, surrogate, distance-based, and conformal UQ methods
-              along with calibration diagnostics are currently being developed.
+              nonparametric surrogates (Gaussian Processes), feature-space distance UQ,
+              distribution-free conformal prediction, and calibration diagnostics are currently
+              being developed.
             </p>
           </div>
         </div>

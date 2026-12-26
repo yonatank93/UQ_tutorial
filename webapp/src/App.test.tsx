@@ -4,6 +4,8 @@ import { App } from './App';
 import { AppNav } from './components/layout/AppNav';
 import { SubpageDeck } from './components/layout/SubpageDeck';
 import type { SubpageDefinition } from './components/layout/SubpageDeck';
+import { applyStoredThemeValue } from './components/layout/ThemeToggle';
+import { detectWebGLSupport } from './components/views/Manifold3DView';
 import { getDefaultParameterBounds, reparameterizeModel } from './math';
 import { linearModel, rationalModel, twoExponentialModel } from './models/catalog';
 import { SubpageComparison } from './modules/parametric/SubpageComparison';
@@ -16,11 +18,15 @@ import { formatLocationHash, parseLocationHash } from './state/hashRouting';
 import { useLabStore } from './state/useLabStore';
 
 describe('Uncertainty Quantification Lab SSR & routing', () => {
-  it('renders Home Hub cleanly with published modules, in-progress note, and references', () => {
+  it('renders Home Hub cleanly with published modules, cross-links, accurate in-progress note, and references', () => {
     const html = renderToStaticMarkup(<App forcedTab="home" />);
     expect(html).toContain('Uncertainty Quantification Lab');
     expect(html).toContain('Interactive Teaching Lab');
+    expect(html).toContain('https://yonatank93.github.io/model-manifold-lab/');
+    expect(html).toContain('https://github.com/yonatank93/UQ_tutorial');
     expect(html).toContain('Future modules in progress');
+    expect(html).toContain('Gaussian Processes');
+    expect(html).not.toContain('covering parametric, resampling, Bayesian');
     expect(html).toContain('Open Module 1');
     expect(html).toContain('Open Module 2');
     expect(html).not.toContain('Open Module 3');
@@ -28,6 +34,12 @@ describe('Uncertainty Quantification Lab SSR & routing', () => {
       expect(html).toContain(mod.title.replace(/&/g, '&amp;'));
       expect(html).toContain(`href="${formatLocationHash(mod.id, 0)}"`);
     }
+  });
+
+  it('handles Node/SSR theme-sync and WebGL-detection helpers safely', () => {
+    expect(detectWebGLSupport()).toBe(false);
+    expect(applyStoredThemeValue('dark')).toBe('light');
+    expect(applyStoredThemeValue(null)).toBe('light');
   });
 
   it('renders every active module, right-edge rail, Guide modal, and subpage synchronously via SSR', () => {

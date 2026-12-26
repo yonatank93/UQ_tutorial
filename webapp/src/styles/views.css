@@ -118,6 +118,61 @@
   display: block;
 }
 
+.viz-fallback {
+  padding: 1rem 1.15rem;
+  flex-direction: column;
+  gap: 0.36rem;
+  text-align: center;
+  color: #475569;
+}
+
+.viz-fallback-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  padding: 1rem;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.92);
+  color: #475569;
+}
+
+.viz-fallback-title {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #172b4d;
+}
+
+.viz-fallback-text {
+  max-width: 28ch;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: #475569;
+}
+
+.viz-fallback-btn {
+  appearance: none;
+  margin-top: 0.2rem;
+  padding: 0.28rem 0.72rem;
+  border-radius: 6px;
+  border: 1px solid #bdd4ee;
+  background: #eef4fb;
+  color: #244f80;
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.viz-fallback-btn:hover {
+  background: #356ba3;
+  border-color: #356ba3;
+  color: #ffffff;
+}
+
 .viz-legend {
   display: flex;
   flex-wrap: wrap;

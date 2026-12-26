@@ -20,9 +20,17 @@ function stripLegacyKatexFonts(): Plugin {
   };
 }
 
-export default defineConfig({
+function normalizeBasePath(raw: string | undefined): string {
+  if (!raw) return './';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '.' || trimmed === './') return './';
+  const cleaned = trimmed.replace(/^\/+|\/+$/g, '');
+  return cleaned ? `/${cleaned}/` : '/';
+}
+
+export default defineConfig(({ command }) => ({
   plugins: [stripLegacyKatexFonts(), react()],
-  base: process.env.GITHUB_ACTIONS ? '/UQ_tutorial/' : '/',
+  base: command === 'serve' ? '/' : normalizeBasePath(process.env.VITE_BASE_PATH),
   build: {
     chunkSizeWarningLimit: 1050,
     rollupOptions: {
@@ -46,4 +54,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

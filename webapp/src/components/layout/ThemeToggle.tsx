@@ -15,9 +15,21 @@ function readEffectiveTheme(): ThemeMode {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
+export function applyStoredThemeValue(value: string | null): ThemeMode {
+  if (typeof document !== 'undefined') {
+    if (value === 'dark' || value === 'light') {
+      document.documentElement.dataset.theme = value;
+    } else {
+      delete document.documentElement.dataset.theme;
+    }
+  }
+  return readEffectiveTheme();
+}
+
 /**
  * Color theme toggle matching yonatank93.github.io and Model Manifold Lab:
- * shares localStorage["theme"] ("light" | "dark") and document.documentElement.dataset.theme.
+ * shares localStorage["theme"] ("light" | "dark") and document.documentElement.dataset.theme,
+ * and stays live-synced across same-origin tabs / parent iframes via the `storage` event.
  */
 export function ThemeToggle() {
   const [theme, setTheme] = useState<ThemeMode>('light');
@@ -26,14 +38,23 @@ export function ThemeToggle() {
     setTheme(readEffectiveTheme());
 
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
-    if (!mq) return undefined;
-
-    const handleChange = () => setTheme(readEffectiveTheme());
-    if (mq.addEventListener) {
-      mq.addEventListener('change', handleChange);
-      return () => mq.removeEventListener('change', handleChange);
+    const handleMediaChange = () => setTheme(readEffectiveTheme());
+    if (mq?.addEventListener) {
+      mq.addEventListener('change', handleMediaChange);
     }
-    return undefined;
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== STORAGE_KEY) return;
+      setTheme(applyStoredThemeValue(event.newValue));
+    };
+    window.addEventListener('storage', handleStorage);
+
+    return () => {
+      if (mq?.removeEventListener) {
+        mq.removeEventListener('change', handleMediaChange);
+      }
+      window.removeEventListener('storage', handleStorage);
+    };
   }, []);
 
   const handleToggle = useCallback(() => {
